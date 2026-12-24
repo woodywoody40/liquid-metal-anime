@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- README 和分享縮圖。?v=cover|steps|looks&lang=en -->
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Noto+Sans+TC:wght@700&display=swap">
+<style>
+* { box-sizing: border-box } body { margin: 0; background: #f6f6fa; color: #14151f }
+main { display: grid; gap: 14px; padding: 18px; width: 1600px } .f { border: 5px solid #14151f; background: #fff; overflow: hidden; position: relative; min-width: 0; min-height: 0 }
+liquid-metal { position: absolute; inset: 0; aspect-ratio: auto }
+.cover { height: 840px; grid-template: 1fr 1fr / 420px 1fr 390px } .big { grid-row: 1 / 3; grid-column: 2 }
+.t { grid-column: 1; grid-row: 1; padding: 34px 26px } .t::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, #5b8fe8 34%, #0000 36%) 0 0 / 11px 11px; -webkit-mask: linear-gradient(200deg, #000, #0000 55%); opacity: .6 }
+h1 { position: relative; margin: 0; font: 400 134px/1 "Dela Gothic One"; white-space: nowrap } h1 span { display: block } h1 span + span { padding-left: .52em } .en h1 { font-size: 98px; padding-top: 24px } .en h1 span + span { padding-left: .2em }
+.steps { grid-template-columns: repeat(4, 1fr); gap: 26px; padding: 18px 40px } .steps .f { transform: skewX(-5deg); height: 330px } .steps canvas, .steps img { width: 112%; height: 100%; margin-left: -6%; object-fit: contain; transform: skewX(5deg) } .steps img { object-fit: cover; object-position: 50% 45% }
+.steps .f:nth-child(2) { background: radial-gradient(circle, #ff5c8d66 30%, #0000 32%) 0 0 / 11px 11px, #fff } .steps .f:nth-child(3) { background: radial-gradient(circle, #5b8fe866 30%, #0000 32%) 0 0 / 11px 11px, #fff }
+.looks { grid-template-columns: repeat(5, 1fr) } .looks .f { height: 303px }
+</style>
+<main></main>
+<script type="module">
+import '../skills/liquid-metal-anime/assets/liquid-metal.js'
+const q = new URLSearchParams(location.search), en = q.get('lang') === 'en', v = q.get('v') ?? 'cover', m = document.querySelector('main'); m.className = v; if (en) m.classList.add('en')
+const tag = (o) => `<liquid-metal ${Object.entries(o).map(([k, x]) => `${k}="${x}"`).join(' ')}></liquid-metal>`, duck = '../assets/duck.jpg', mug = '../assets/mug.jpg'
+await Promise.all(['100px "Dela Gothic One"', '700 100px "Noto Sans TC"'].map((f) => document.fonts.load(f, '液態金屬METAL')))
+if (v === 'cover') m.innerHTML = `<div class="f t"><h1>${en ? '<span>Liquid</span><span>Metal</span>' : '<span>液態</span><span>金屬</span>'}</h1></div><div class="f">${tag({ text: en ? 'METAL' : '金屬', look: 'copper', backdrop: 'burst', seed: 5, growth: 0.5, fill: 0.78, font: `700 300px 'Noto Sans TC'` })}</div><div class="f big">${tag({ src: duck, look: 'iris', backdrop: 'sky', seed: 5, cover: 0.38, growth: 0.7, dip: 0.47, fill: 0.62 })}</div><div class="f" style="grid-column:3;grid-row:1">${tag({ src: mug, look: 'sky', backdrop: 'white', seed: 3, cover: 0.42 })}</div><div class="f" style="grid-column:3;grid-row:2">${tag({ src: '../assets/headphones.jpg', look: 'iris', backdrop: 'black', seed: 2, cover: 0.32, growth: 0.8 })}</div>`
+if (v === 'looks') m.innerHTML = [['silver', 'white', 3], ['iris', 'black', 7], ['sky', 'sky', 9], ['copper', 'burst', 12], ['gold', 'tone', 5]].map(([look, backdrop, seed]) => `<div class="f">${tag({ src: mug, look, backdrop, seed, cover: 0.42 })}</div>`).join('')
+if (v === 'steps') {
+  m.innerHTML = '<div class="f"></div>'.repeat(4) + `<div style="position:fixed;left:0;top:500px;width:760px;height:640px">${tag({ src: duck, look: 'iris', backdrop: 'none', seed: 5, cover: 0.38, growth: 0.7 })}</div>`
+  const el = m.querySelector('liquid-metal'); await new Promise((r) => el.addEventListener('ready', r, { once: true })); m.querySelectorAll('.f').forEach((f, i) => i ? f.append(el.snapshot([4, 1, 2, 3][i])) : f.insertAdjacentHTML('beforeend', `<img src="${duck}">`)); m.lastElementChild.style.visibility = 'hidden'
+}
+await Promise.all([...m.querySelectorAll('liquid-metal')].map((e) => e.ready || new Promise((r) => e.addEventListener('ready', r, { once: true })))); await document.fonts.ready; window.done = 1
+</script>

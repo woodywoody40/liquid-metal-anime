@@ -1,0 +1,10 @@
+{
+  "name": "liquid-metal-anime",
+  "version": "0.1.0",
+  "description": "Give Claude a photo of a thing. Liquid metal grows from its outline, and everything it passes over turns into anime cel colours and ink lines. Makes images, looping video and draggable web pages.",
+  "author": { "name": "吳東謙 (Woody Wu)", "url": "https://xn--hrrs16bo6z.com" },
+  "homepage": "https://woodywoody40.github.io/liquid-metal-anime/",
+  "repository": "https://github.com/woodywoody40/liquid-metal-anime",
+  "license": "MIT",
+  "keywords": ["liquid-metal", "chrome", "anime", "cel-shading", "webgl", "y2k", "photo", "image"]
+}

@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:#fff"><canvas id="c" width="1100" height="1100"></canvas>
+<script>
+// 示範用的「照片」：全部用算的，沒有用到別人的圖
+const F = `#version 300 es
+precision highp float; out vec4 o; uniform vec2 res; uniform int kind; uniform int alphaOnly;
+float smin(float a,float b,float k){ float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*k*.25; }
+float ell(vec3 p, vec3 r){ float k0=length(p/r), k1=length(p/(r*r)); return k0*(k0-1.)/k1; }
+mat2 R(float a){ float c=cos(a),s=sin(a); return mat2(c,-s,s,c); }
+float tor(vec3 p, vec2 t){ return length(vec2(length(p.xz)-t.x,p.y))-t.y; }
+float box(vec3 p, vec3 b, float r){ vec3 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r; }
+float cyl(vec3 p, float h, float r, float k){ vec2 d=abs(vec2(length(p.xz),p.y))-vec2(r,h)+k; return min(max(d.x,d.y),0.)+length(max(d,0.))-k; }
+vec2 U(vec2 a, vec2 b){ return a.x<b.x?a:b; }
+vec2 duck(vec3 p){ vec3 q=p; q.x+=.08; float b=ell(q-vec3(-.1,.62,0),vec3(1.02,.62,.74)); vec3 t=q-vec3(-1.02,.92,0); t.xy=R(-.65)*t.xy; b=smin(b,ell(t,vec3(.42,.16,.3)),.34); b=smin(b,ell(q-vec3(.5,.98,0),vec3(.4,.4,.4)),.4);
+  float h=length(p-vec3(.5,1.62,0))-.56; float y=smin(b,h,.16); vec3 w=p-vec3(-.28,.74,.0); w.z=abs(w.z)-.66; w.xy=R(-.22)*w.xy; y=smin(y,ell(w,vec3(.5,.3,.13)),.07); vec2 r=vec2(y,1.);
+  vec3 k=p-vec3(1.12,1.56,0); float be=ell(k-vec3(0,.05-.10*k.x,0),vec3(.32,.085,.27)); be=smin(be,ell(k-vec3(-.03,-.08,0),vec3(.24,.07,.21)),.03); r=U(r,vec2(be,2.));
+  vec3 e=p-vec3(.88,1.78,0); e.z=abs(e.z)-.33; r=U(r,vec2(length(e)-.1,3.)); return r; }
+vec2 mug(vec3 p){ float a=cyl(p-vec3(0,.95,0),.95,.8,.08); a=max(a,-cyl(p-vec3(0,1.1,0),.98,.7,.05)); vec3 h=p-vec3(1.0,.98,0); h.yz=R(1.5708)*h.yz; float d=tor(h*vec3(1.,1.,.86),vec2(.46,.105)); d=max(d,-(p.x-.72)); vec2 r=vec2(smin(a,d,.07),4.); r=U(r,vec2(cyl(p-vec3(0,1.6,0),.02,.72,.01),5.)); return r; }
+vec2 phones(vec3 p){ p.y-=.95; vec3 q=p; q.yz=R(1.5708)*q.yz; float arc=tor(q-vec3(0,0,0),vec2(1.02,.085)); arc=max(arc,-(p.y+.05)); vec3 pad=p-vec3(0,1.0,0); pad.yz=R(1.5708)*pad.yz; float cu=tor(q*vec3(1.,.55,1.),vec2(1.02,.12)); cu=max(cu,-(p.y-.62)); vec2 r=vec2(smin(arc,cu,.05),6.);
+  vec3 c=p-vec3(0,-.22,0); c.x=abs(c.x)-1.02; vec3 d=c; d.xy=R(1.5708)*d.xy; float sh=cyl(d+vec3(0,.10,0),.16,.5,.1); r=U(r,vec2(sh,7.)); vec3 e=d-vec3(0,.16,0); r=U(r,vec2(tor(e,vec2(.36,.15)),8.)); r=U(r,vec2(cyl(d+vec3(0,.28,0),.03,.3,.02),9.)); r=U(r,vec2(box(c-vec3(-.0,.42,0),vec3(.05,.26,.1),.04),9.)); return r; }
+vec2 obj(vec3 p){ if(kind==0){ p.xz=R(.5)*p.xz; return duck(p);} if(kind==1){ p.xz=R(.55)*p.xz; return mug(p);} p.xz=R(-.6)*p.xz; return phones(p); }
+vec2 map(vec3 p){ vec2 r=obj(p); return alphaOnly==1?r:U(r,vec2(p.y,0.)); }
+vec3 N(vec3 p){ vec2 e=vec2(.0012,0); return normalize(vec3(map(p+e.xyy).x-map(p-e.xyy).x,map(p+e.yxy).x-map(p-e.yxy).x,map(p+e.yyx).x-map(p-e.yyx).x)); }
+float sha(vec3 p, vec3 l){ float r=1.,t=.02; for(int i=0;i<60;i++){ float d=map(p+l*t).x; r=min(r,7.*d/t); t+=clamp(d,.02,.2); if(r<.002||t>7.) break; } return clamp(r,0.,1.); }
+float ao(vec3 p, vec3 n){ float s=0.,w=1.; for(int i=1;i<=6;i++){ float h=.07*float(i); s+=(h-map(p+n*h).x)*w; w*=.72; } return clamp(1.-1.5*s,.34,1.); }
+vec3 env(vec3 d){ vec3 c=mix(vec3(.42,.40,.38),vec3(.82,.86,.92),smoothstep(-.3,.8,d.y)); c+=vec3(2.6)*smoothstep(.72,.78,dot(d,normalize(vec3(-.55,.75,.45))))*smoothstep(.0,.05,d.y); c+=vec3(.9)*smoothstep(.93,.95,dot(d,normalize(vec3(.95,.35,.3)))); return c; }
+vec3 shade(vec2 f){ vec2 u=(f*2.-res)/res.y; vec3 ta=vec3(0,kind==0?1.02:kind==1?.98:.95,0); float fl=kind==2?3.7:3.9; vec3 ro=ta+vec3(0,1.35,7.2), w=normalize(ta-ro), x=normalize(cross(w,vec3(0,1,0))), y=cross(x,w); vec3 rd=normalize(u.x*x+u.y*y+fl*w);
+  float t=3.; vec2 h=vec2(0); for(int i=0;i<200;i++){ h=map(ro+rd*t); if(h.x<.0006||t>18.) break; t+=h.x*.75; }
+  if(alphaOnly==1) return vec3(t<18.?1.:0.);
+  vec3 p=ro+rd*t, n=t<18.?N(p):vec3(0,1,0), l=normalize(vec3(-.55,.9,.5)); float m=h.y;
+  vec3 q=p; vec3 alb=vec3(.62,.60,.57); float gl=.0, ro_=1.;
+  if(t>=18.||m<.5){ alb=kind==0?vec3(.45,.62,.66):kind==1?vec3(.42,.36,.62):vec3(.20,.30,.62); if(kind==9){ float g=sin(p.x*2.+sin(p.z*1.3)*.6+sin(p.x*14.+p.z*2.)*.12)*.5+.5; alb*=.86+.16*g; alb*=1.-.35*smoothstep(.985,1.,abs(fract(p.z*.55)*2.-1.)); } gl=.04; }
+  else if(m<1.5){ alb=vec3(.98,.72,.05); gl=.35; } else if(m<2.5){ alb=vec3(.95,.33,.06); gl=.35; } else if(m<3.5){ alb=vec3(.02); gl=.9; }
+  else if(m<4.5){ alb=vec3(.80,.16,.13); vec3 z=p; z.xz=R(.55)*z.xz; if(length(z.xz)>.78&&z.y>.62&&z.y<.80) alb=vec3(.93,.90,.84); if(length(z.xz)<.76) alb=vec3(.92,.89,.83); gl=.4; } else if(m<5.5){ alb=vec3(.20,.09,.04); gl=.6; }
+  else if(m<6.5){ alb=vec3(.12,.13,.15); gl=.25; } else if(m<7.5){ alb=vec3(.90,.88,.84); gl=.3; } else if(m<8.5){ alb=vec3(.16,.14,.14); gl=.06; } else { alb=vec3(.86,.36,.16); gl=.4; }
+  float s=sha(p+n*.004,l), a=ao(p,n), d=max(0.,dot(n,l)); vec3 c=alb*(d*s*vec3(1.55,1.48,1.36)+a*mix(vec3(.30,.27,.25),vec3(.52,.58,.68),n.y*.5+.5)); vec3 rf=reflect(rd,n); float fr=.04+.96*pow(1.-max(0.,dot(n,-rd)),5.); c+=env(rf)*fr*gl*2.2*a+env(rf)*gl*.05*a; if(m>.5&&m<2.5) c+=alb*vec3(.25,.12,.02)*a;
+  if(kind==2&&(t>=18.||m<.5)) c*=vec3(.42,.56,1.)*.8; if(kind==1&&(t>=18.||m<.5)) c*=vec3(.62,.60,.95); c=mix(c,vec3(.80,.80,.80)*(kind==0?vec3(.62,.82,.86):kind==1?vec3(.38,.34,.62):vec3(.13,.22,.62)),smoothstep(7.5,16.,t)*.8); return c; }
+float hash(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
+void main(){ vec3 c=vec3(0); for(int i=0;i<4;i++) for(int j=0;j<4;j++) c+=shade(gl_FragCoord.xy+(vec2(i,j)+.5)/4.-.5); c/=16.; if(alphaOnly==1){ o=vec4(vec3(1.)*c.r,c.r); return; } c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14); c=pow(clamp(c,0.,1.),vec3(1./2.2)); c=mix(c,c*c*(3.-2.*c),.55); c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.12); vec2 u=gl_FragCoord.xy/res-.5; c*=1.-.35*dot(u,u)*1.6; c+=(hash(gl_FragCoord.xy)-.5)*.028; o=vec4(c,1.); }`
+const c = document.getElementById('c'), g = c.getContext('webgl2', { preserveDrawingBuffer: true }), sh = (t, s) => { const x = g.createShader(t); g.shaderSource(x, s); g.compileShader(x); if (!g.getShaderParameter(x, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(x)); return x }, p = g.createProgram()
+g.attachShader(p, sh(g.VERTEX_SHADER, '#version 300 es\nvoid main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(p*2.-1.,0,1); }')); g.attachShader(p, sh(g.FRAGMENT_SHADER, F)); g.linkProgram(p); g.useProgram(p)
+window.shoot = (kind, alpha, type = 'image/jpeg') => { g.uniform2f(g.getUniformLocation(p, 'res'), 1100, 1100); g.uniform1i(g.getUniformLocation(p, 'kind'), kind); g.uniform1i(g.getUniformLocation(p, 'alphaOnly'), alpha); g.drawArrays(g.TRIANGLES, 0, 3); return c.toDataURL(type, 0.9) }
+</script>

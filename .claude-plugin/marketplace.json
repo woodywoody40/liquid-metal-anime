@@ -1,0 +1,6 @@
+{
+  "name": "liquid-metal-anime",
+  "description": "Liquid metal and anime cel shading for photos, as a Claude Code skill",
+  "owner": { "name": "吳東謙 (Woody Wu)" },
+  "plugins": [{ "name": "liquid-metal-anime", "source": "./", "description": "Dip a photo in liquid metal and it comes out as anime: chrome spikes, cel colours, ink lines" }]
+}

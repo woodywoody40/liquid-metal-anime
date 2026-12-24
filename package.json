@@ -1,0 +1,14 @@
+{
+  "name": "liquid-metal-anime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dip a photo in liquid metal and it comes out as anime. A web component and a Claude Code skill",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test"
+  },
+  "license": "MIT"
+}
