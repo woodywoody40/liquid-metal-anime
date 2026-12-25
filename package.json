@@ -1,8 +1,8 @@
 {
   "name": "liquid-metal-anime",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Dip a photo in liquid metal and it comes out as anime. A web component and a Claude Code skill",
+  "description": "Turn a photo or a word into a 3D object dipped in iridescent liquid metal. A web component and a Claude Code skill",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {

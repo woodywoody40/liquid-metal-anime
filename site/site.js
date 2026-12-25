@@ -1,77 +1,77 @@
 import '../skills/liquid-metal-anime/assets/liquid-metal.js'
 
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], t = JSON.parse($('#t').textContent)
-const metal = $('#metal'), stage = $('#stage'), dip = $('#dip'), desk = $('#desk'), paint = $('#paint'), msg = $('#msg')
+const metal = $('#metal'), top = $('#top'), desk = $('#desk'), msg = $('#msg'), fixer = $('#fixer'), paint = $('#paint'), calm = matchMedia('(prefers-reduced-motion: reduce)'), narrow = matchMedia('(max-width: 900px)')
 const say = (s = '') => { msg.textContent = s }
-let brush = null, url = null
+let url = null
+
+// ── 主角站哪裡：寬螢幕讓到右邊，手機在中間。字很寬，標題先退場
+const stand = () => { const text = metal.hasAttribute('text'); top.classList.toggle('word-on', text); for (const [k, v] of Object.entries(narrow.matches ? { shiftx: 0, fill: text ? 0.7 : 0.62, props: 5 } : text ? { shiftx: 0, fill: 0.66, props: 6 } : { shiftx: 0.14, fill: 0.52, props: 6 })) metal.setAttribute(k, v) }
+narrow.addEventListener('change', stand); stand()
+const show = ({ text, src, label }) => { metal.setAttribute('label', label); if (text) metal.setAttribute('text', text); else { metal.removeAttribute('text'); metal.setAttribute('src', src) } stand() }
 
 // ── 照片進來
+function set(name, value) { metal.setAttribute(name, value); const f = desk.elements[name]; if (f) f.value = value; if (name === 'backdrop') top.dataset.back = value }
 function open(file) {
   if (!file) return
   if (!file.type.startsWith('image/')) return say(t.failed)
   if (url) URL.revokeObjectURL(url)
-  url = URL.createObjectURL(file); say(); stopBrush()
-  metal.removeAttribute('text'); metal.setAttribute('label', file.name); metal.setAttribute('play', 'once')
-  if (+desk.cover.value > 0.9) set('cover', '0.4')
-  metal.setAttribute('src', url)
+  url = URL.createObjectURL(file); say(); if (+desk.cover.value > 0.9) set('cover', '0.35')
+  show({ src: url, label: file.name })
 }
 $('#file').addEventListener('change', (e) => { open(e.target.files[0]); e.target.value = '' })
 addEventListener('dragover', (e) => e.preventDefault())
 addEventListener('drop', (e) => { e.preventDefault(); open(e.dataTransfer.files[0]) })
 addEventListener('paste', (e) => { const f = [...e.clipboardData.files][0]; if (f) open(f) })
-desk.addEventListener('submit', (e) => {
-  e.preventDefault(); const w = $('#word').value.trim(); if (!w) return $('#word').focus()
-  say(); stopBrush(); metal.setAttribute('play', 'once'); metal.setAttribute('label', w); set('cover', '1'); metal.setAttribute('text', w)
-})
-metal.addEventListener('ready', (e) => { if (e.detail.kind === 'auto' && (!e.detail.sure || e.detail.share < 0.015)) say(t.unsure); if (brush) shade() })
-metal.addEventListener('error', (e) => { say(/WebGL2/.test(e.detail?.message) ? t.nogl : /mask is empty/.test(e.detail?.message) ? t.unsure : t.failed) })
-
+desk.addEventListener('submit', (e) => { e.preventDefault(); const w = $('#word').value.trim(); if (!w) return $('#word').focus(); say(); set('cover', '1'); show({ text: w, label: w }) })
+metal.addEventListener('ready', ({ detail: d }) => { $('#fix').disabled = d.kind === 'text'; if (d.kind === 'auto' && (d.sure < 0.8 || d.share < 0.015)) say(t.unsure); if (fixer.open) shade() })
+metal.addEventListener('error', ({ detail: e }) => say(/WebGL2/.test(e?.message) ? t.nogl : /mask is empty/.test(e?.message) ? t.unsure : t.failed))
 if (metal.failed) say(t.nogl)
 
 // ── 控制
-function set(name, value) { metal.setAttribute(name, value); const f = desk.elements[name]; if (f) f.value = value }
-desk.addEventListener('input', (e) => { const { name, value } = e.target; if (['look', 'backdrop', 'cover', 'growth', 'from'].includes(name)) metal.setAttribute(name, value) })
-$('#again').addEventListener('click', () => metal.setAttribute('seed', 1 + Math.floor(Math.random() * 9999)))
-dip.addEventListener('input', () => { metal.dip = +dip.value })
-const follow = () => { if (document.activeElement !== dip || !dip.matches(':active')) dip.value = metal.dip; requestAnimationFrame(follow) }; follow()
-let drag = false
-const at = (e) => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] }
-stage.addEventListener('pointerdown', (e) => { if (e.target.closest('.dip')) return; drag = true; stage.setPointerCapture(e.pointerId); move(e) })
-stage.addEventListener('pointermove', (e) => drag && move(e))
-stage.addEventListener('pointercancel', () => { drag = false })
-stage.addEventListener('pointerup', async () => { if (!drag) return; drag = false; if (brush) { await metal.recut(); shade() } })
-function move(e) { const [x, y] = at(e); if (!brush) { metal.dip = metal.dipAt(x, y); return } metal.hint(brush, x, y, 0.028); const g = paint.getContext('2d'); g.fillStyle = brush === 'keep' ? '#5b8fe8cc' : '#ff5c8dcc'; g.beginPath(); g.arc(x * paint.width, y * paint.height, 0.028 * Math.max(paint.width, paint.height), 0, 7); g.fill() }
+desk.addEventListener('input', ({ target: { name, value } }) => { if (name) set(name, value) })
+$('#again').addEventListener('click', () => { metal.setAttribute('seed', 1 + Math.floor(Math.random() * 9999)); metal.play() })
+metal.addEventListener('pointerdown', () => top.classList.add('turned'), { once: true })
 
-// ── 去背用塗的
-function shade() { const c = metal.snapshot(1), g = Object.assign(paint, { width: c.width, height: c.height }).getContext('2d'); g.fillStyle = '#14151fb8'; g.fillRect(0, 0, c.width, c.height); g.drawImage(c, 0, 0) }
-function stopBrush() { if (!brush) return; brush = null; paint.hidden = true; stage.classList.remove('brush'); $$('[data-brush]').forEach((b) => b.setAttribute('aria-pressed', 'false')); metal.setAttribute('dip', '1'); metal.setAttribute('play', 'once'); say() }
-$$('[data-brush]').forEach((b) => b.addEventListener('click', () => {
-  if (brush === b.dataset.brush) { stopBrush(); return metal.play() }
-  if (metal.hasAttribute('text')) return
-  brush = b.dataset.brush; $$('[data-brush]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); metal.removeAttribute('play'); metal.setAttribute('dip', '0'); metal.dip = 0
-  stage.classList.add('brush'); paint.hidden = false; shade(); say(t.brushing)
-}))
+// ── 剪歪了：在照片上塗
+let brush = 'keep', down = false
+function shade() {
+  const { photo, mask } = metal.source; if (!photo) return
+  const k = Math.min(1, 1100 / Math.max(photo.width, photo.height)), w = paint.width = Math.round(photo.width * k), h = paint.height = Math.round(photo.height * k), g = paint.getContext('2d'), c = Object.assign(document.createElement('canvas'), { width: w, height: h }), q = c.getContext('2d')
+  g.drawImage(photo, 0, 0, w, h); g.fillStyle = '#160b2ec4'; g.fillRect(0, 0, w, h); q.drawImage(mask, 0, 0, w, h); q.globalCompositeOperation = 'source-in'; q.drawImage(photo, 0, 0, w, h); g.drawImage(c, 0, 0)
+}
+const dab = (e) => { const r = paint.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height, g = paint.getContext('2d'); metal.hint(brush, x, y, 0.028); g.fillStyle = brush === 'keep' ? '#43e07dcc' : '#ff5a1fcc'; g.beginPath(); g.arc(x * paint.width, y * paint.height, 0.028 * Math.max(paint.width, paint.height), 0, 7); g.fill() }
+paint.addEventListener('pointerdown', (e) => { down = true; paint.setPointerCapture(e.pointerId); dab(e) })
+paint.addEventListener('pointermove', (e) => down && dab(e))
+for (const k of ['pointerup', 'pointercancel']) paint.addEventListener(k, () => { if (down) { down = false; metal.recut() } })
+$$('[data-brush]').forEach((b) => b.addEventListener('click', () => { brush = b.dataset.brush; $$('[data-brush]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))) }))
+$('#fix').addEventListener('click', () => { if (!metal.ready) return; say(); shade(); fixer.showModal() })
+$('#fixed').addEventListener('click', () => fixer.close())
 
-// ── 分鏡：用現在這張圖畫
-let later
-metal.addEventListener('shape', () => { clearTimeout(later); later = setTimeout(() => $$('[data-step]').forEach((c) => {
-  const i = +c.dataset.step, s = metal.snapshot(i === 0 ? 4 : i), k = Math.min(s.width, s.height), g = Object.assign(c, { width: 620, height: Math.round(620 / 1.12) }).getContext('2d'), h = k * 1.02, w = h * 1.12
-  g.drawImage(s, (s.width - w) / 2, (s.height - h) / 2, w, h, 0, 0, c.width, c.height)
-}), 120) })
+// ── 步驟圖：捲到的時候，用現在這個東西畫
+let stale = true, near = false
+async function steps() { if (!stale || !near || !metal.ready) return; stale = false; for (const c of $$('[data-step]')) { const s = await metal.snapshot(c.dataset.step), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(s, 0, 0) } }
+metal.addEventListener('shape', () => { stale = true; steps() })
+new IntersectionObserver(([e]) => { near = e.isIntersecting; steps() }, { rootMargin: '200px' }).observe($('.steps'))
 
 // ── 範例
+const seen = new IntersectionObserver((l) => l.forEach(({ target: v, isIntersecting: on }) => (on && !calm.matches ? v.play().catch(() => {}) : v.pause())), { rootMargin: '100px' }); $$('video').forEach((v) => seen.observe(v))
 $$('[data-work]').forEach((b) => b.addEventListener('click', () => {
-  const { ask, src, text, ...o } = t.works[b.dataset.work]; stopBrush(); say(); metal.setAttribute('play', 'once'); metal.setAttribute('label', ask)
-  for (const [k, v] of Object.entries(o)) set(k, v)
-  if (text) { metal.setAttribute('text', text); $('#word').value = text } else { metal.removeAttribute('text'); metal.setAttribute('src', src) }
-  stage.scrollIntoView({ block: 'center' })
+  const { ask, src, text, file, ...o } = t.works[b.dataset.work]; say(); for (const [k, v] of Object.entries(o)) set(k, v)
+  show({ text, src, label: ask }); if (text) $('#word').value = text
+  top.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' })
 }))
 
 // ── 存檔、複製
 const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000) }
+const SAVE = {
+  png: async () => [await metal.png(), 'liquid-metal.png'], cut: async () => [await metal.png({ transparent: true, ratio: 1 }), 'liquid-metal-cutout.png'],
+  film: async (progress) => { const v = await metal.video({ progress }); return [v, `liquid-metal.${v.type.includes('mp4') ? 'mp4' : 'webm'}`] }, sticker: async (progress) => [await metal.webp({ size: 512, ratio: 1, seconds: 3, fps: 15, transparent: true, progress }), 'liquid-metal-sticker.webp'],
+}
 $$('[data-save]').forEach((b) => b.addEventListener('click', async () => {
-  const k = b.dataset.save, label = b.textContent; b.disabled = true
-  try { if (k === 'film') { b.textContent = t.busy; const v = await metal.video(); save(v, `liquid-metal.${v.type.includes('mp4') ? 'mp4' : 'webm'}`) } else save(await metal.png({ transparent: k === 'cut' }), `liquid-metal${k === 'cut' ? '-cutout' : ''}.png`) } catch (e) { say(String(e.message ?? e)) }
-  b.textContent = label; b.disabled = false
+  if (!metal.ready) return
+  const label = b.textContent, all = $$('[data-save]'); all.forEach((x) => { x.disabled = true }); b.textContent = t.busy; say()
+  try { save(...await SAVE[b.dataset.save]((q) => { b.textContent = `${Math.round(q * 100)}%` })) } catch (e) { say(String(e.message ?? e)) }
+  b.textContent = label; all.forEach((x) => { x.disabled = false })
 }))
 $$('[data-copy]').forEach((b) => b.addEventListener('click', async () => { const label = b.dataset.label ??= b.textContent; try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = t.copied } catch { b.textContent = t.manual } setTimeout(() => { b.textContent = label }, 1600) }))

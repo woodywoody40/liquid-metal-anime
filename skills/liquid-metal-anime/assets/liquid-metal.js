@@ -1,25 +1,26 @@
-// <liquid-metal>：照片裡的東西被液態金屬包住，流過的地方變成二次元畫風
-// 形狀在 CPU 算一次（去背、長刺、距離場、膨脹），每一格畫面在 GPU 畫。沒有相依套件。
+// <liquid-metal>：東西變成立體，液態金屬從底部包上來，再從前面和後面繞過去
+// 去背和立體形狀在 CPU 算一次，金屬的距離場、攝影棚和每一格畫面在 GPU 算。沒有相依套件。
 
-const GRID = 640 // 形狀網格的短邊
-const UNIT = 100 // 網格 100 px = 1 單位，讓半精度浮點數夠用
+const G = 640 // 東西的貼圖有幾格
+const S = 0.95 // 貼圖蓋住 [-0.95, 0.95]
+const BOX = [1.35, 1.35, 0.75], VOX = [232, 232, 128] // 金屬的距離場：多大、幾格
 
-// ───────────────────────── 金屬配色
-// 由下往上是反射到的「環境」，同一個位置寫兩次就是一條硬邊。賽璐珞的金屬感全靠這些硬邊
+// ───────────────────────── 金屬
+// tint 是金屬本身的顏色，gels 是攝影棚裡的三張色片（大面積、第二色、點綴），film 是薄膜虹彩，split 是邊緣分色
 export const LOOKS = {
-  silver: { ink: '#14151f', tint: 0.1, fringe: 0.010, stops: [[0, '#f4f6ff'], [0.1, '#c3c9dd'], [0.1, '#1a1c2b'], [0.22, '#3a3f58'], [0.22, '#8d93ad'], [0.35, '#e3e7f4'], [0.35, '#ffffff'], [0.47, '#ffffff'], [0.47, '#0e0f1a'], [0.58, '#2a2d44'], [0.58, '#7b82a4'], [0.73, '#cfd4e8'], [0.73, '#ffffff'], [0.87, '#eef1ff'], [0.87, '#a9b0cc'], [1, '#5a607f']] },
-  iris: { ink: '#07060f', tint: 0.08, fringe: 0.018, stops: [[0, '#e6f2ff'], [0.1, '#8fc4dd'], [0.1, '#0a0b18'], [0.24, '#221c5c'], [0.24, '#5b4ddb'], [0.37, '#c0b1ff'], [0.37, '#ffffff'], [0.45, '#f3f7ff'], [0.45, '#06060d'], [0.57, '#10263e'], [0.57, '#2f8aa6'], [0.69, '#c4f5ee'], [0.69, '#fbfffe'], [0.79, '#ddd2ff'], [0.79, '#8468f5'], [0.91, '#2e2080'], [0.91, '#ff9d52'], [1, '#ffd9a8']] },
-  sky: { ink: '#1b2447', tint: 0.12, fringe: 0.010, stops: [[0, '#ffe3ec'], [0.14, '#f2a7c3'], [0.14, '#26366a'], [0.28, '#4468ab'], [0.28, '#8fb4e6'], [0.4, '#e2f1ff'], [0.4, '#ffffff'], [0.49, '#ffffff'], [0.49, '#16213f'], [0.6, '#32508c'], [0.6, '#76a4e2'], [0.75, '#d5e9ff'], [0.75, '#ffffff'], [0.87, '#ffe7ef'], [0.87, '#f7b6cc'], [1, '#c985b0']] },
-  copper: { ink: '#160804', tint: 0.08, fringe: 0.012, stops: [[0, '#ffeccb'], [0.12, '#eba651'], [0.12, '#1a0a05'], [0.27, '#53200a'], [0.27, '#b9581b'], [0.39, '#ffc874'], [0.39, '#fff8e6'], [0.47, '#fffdf6'], [0.47, '#120705'], [0.59, '#40180a'], [0.59, '#93502a'], [0.73, '#ffdba3'], [0.73, '#fffdf5'], [0.84, '#f6d9b8'], [0.84, '#75625c'], [1, '#2a2422']] },
-  gold: { ink: '#2a1603', tint: 0.08, fringe: 0.008, stops: [[0, '#fff3c4'], [0.12, '#e8b93c'], [0.12, '#3a2203'], [0.27, '#8a5a0c'], [0.27, '#d99a1e'], [0.4, '#ffe28a'], [0.4, '#fffdf0'], [0.49, '#fff6d8'], [0.49, '#2a1603'], [0.62, '#a8701a'], [0.62, '#f3c955'], [0.82, '#fff4cc'], [0.82, '#b87a1c'], [1, '#ffe9a6']] },
+  iris: { tint: [1, 1, 1], gels: [[0.34, 0.24, 0.56], [0.10, 0.42, 0.12], [1.0, 0.45, 0.12]], film: 0.22, split: 0.05 },
+  silver: { tint: [0.98, 0.985, 1], gels: [[0.30, 0.31, 0.35], [0.12, 0.13, 0.16], [0.75, 0.78, 0.85]], film: 0, split: 0.012 },
+  sky: { tint: [0.93, 0.96, 1], gels: [[0.22, 0.34, 0.62], [0.10, 0.16, 0.34], [1.0, 0.62, 0.72]], film: 0.08, split: 0.03 },
+  copper: { tint: [1, 0.66, 0.42], gels: [[0.30, 0.12, 0.06], [0.06, 0.05, 0.06], [1.0, 0.55, 0.2]], film: 0.05, split: 0.02 },
+  gold: { tint: [1, 0.80, 0.42], gels: [[0.36, 0.22, 0.07], [0.12, 0.07, 0.02], [1.0, 0.7, 0.3]], film: 0.04, split: 0.02 },
 }
-export const BACKDROPS = ['none', 'black', 'white', 'sky', 'burst', 'tone']
+export const BACKDROPS = ['white', 'black', 'sky', 'none']
 
 // ───────────────────────── 小工具
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) })
 const ctxOf = (c) => c.getContext('2d', { willReadFrequently: true })
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+
 /** 同一個 seed 永遠長出同一個形狀 */
 export function random(seed) {
   let a = (seed * 2654435761) >>> 0 || 1
@@ -85,20 +86,10 @@ export function inflate(a, w, h, sd = distance(a, w, h)) {
   }
   return u
 }
+
 /** 從裡面的 i 走到外面的 j，走多遠會碰到邊 */
 const cross = (sd, i, j) => { const a = Math.max(sd[i], 1e-3), b = Math.min(sd[j], -1e-3); return a / (a - b) }
-/** 把高度順著斜率往外延伸幾格（變成負的），邊緣的斜率才是連續的 */
-function extend(u, a, sd, w, h, rings = 4) {
-  const out = Float32Array.from(u), at = new Int8Array(w * h); let layer = []
-  for (let i = 0; i < a.length; i++) at[i] = a[i] > 0.5 ? 1 : 0
-  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x; if (at[i]) continue; let v = 0, n = 0; for (const s of [-1, 1, -w, w]) if (at[i + s] === 1) { const t = clamp(cross(sd, i + s, i), 0.2, 1), u1 = u[i + s], u2 = at[i + 2 * s] === 1 ? u[i + 2 * s] : 0, k = u2 > u1 ? Math.max(u1 / t, u2 - u1) : u1 / t; v -= k * (1 - t); n++ } if (n) { out[i] = v / n; layer.push(i) } }
-  for (let k = 2; k <= rings + 1; k++) {
-    for (const i of layer) at[i] = k
-    const next = new Set(); for (const i of layer) for (const s of [-1, 1, -w, w]) { const j = i + s, x = j % w; if (!at[j] && x > 1 && x < w - 2 && j > 2 * w && j < (h - 2) * w) next.add(j) }
-    layer = [...next]; for (const j of layer) { let v = 0, n = 0; for (const s of [-1, 1, -w, w]) if (at[j + s] === k) { v += 2 * out[j + s] - out[j + 2 * s]; n++ } out[j] = Math.min(0, v / n) }
-  }
-  return out
-}
+
 function blur(a, w, h, r, times = 2) {
   let src = Float32Array.from(a), dst = new Float32Array(w * h); r = Math.max(1, Math.round(r))
   for (let k = 0; k < times; k++) for (const [n, m, sx, sy] of [[h, w, 1, w], [w, h, w, 1]]) {
@@ -123,7 +114,7 @@ export function contours(sd, w, h, least = 0.12) {
   }
   parts.sort((a, b) => b[0] - a[0]); return parts.filter(([n]) => n >= parts[0][0] * least).map(([, best, start]) => trace(label, w, h, best, start))
 }
-export const contour = (sd, w, h) => contours(sd, w, h)[0] ?? []
+
 function trace(label, w, h, best, start) {
   const D = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], pts = [], sx = start % w, sy = (start / w) | 0
   const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h && label[y * w + x] === best
@@ -147,91 +138,6 @@ function fillHoles(a, w, h, least) {
     while (stack.length) { const j = stack.pop(), x = j % w; all.push(j); for (const k of [x ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w]) if (k >= 0 && k < a.length && a[k] <= 0.5 && !seen[k]) { seen[k] = 1; stack.push(k) } }
     if (all.length < least) for (const j of all) { a[j] = 1; if (a[j + 1] > 0.5) a[j + 1] = 1; if (a[j - 1] > 0.5) a[j - 1] = 1; if (a[j + w] > 0.5) a[j + w] = 1; if (a[j - w] > 0.5) a[j - w] = 1 }
   }
-}
-
-// ───────────────────────── 長出金屬
-/**
- * mask：東西的遮罩（0..1）。回傳金屬的遮罩和亮點位置
- * cover 0..1 泡進去多深，from 從哪個方向泡（度，90 是下面），growth 0..1 刺多大，seed 換一種長法，web 表面張力
- */
-export function grow(mask, w, h, { cover = 0.4, growth = 0.6, seed = 1, from = 90, web = 0.03, thorns = 1, edgeWidth = 0.026 } = {}) {
-  const rnd = random(seed), S = Math.max(w, h), sd = distance(blur(mask, w, h, 1, 2), w, h), lines = contours(sd, w, h), line = lines.flat(), N = line.length, many = lines.length > 1
-  const c = canvasOf(w, h), g = ctxOf(c), tips = []
-  if (!N) return { metal: new Float32Array(w * h), sd, tips }
-  const part = [], first = []; lines.forEach((l, k) => { first.push(part.length); for (let i = 0; i < l.length; i++) part.push(k) })
-  const wrap = (i) => ((Math.round(i) % N) + N) % N, at = (i) => line[wrap(i)], near = (i, o) => { const k = part[wrap(i)], n = lines[k].length; return lines[k][(((wrap(i) - first[k] + o) % n) + n) % n] }
-  const normal = (i) => { const a = near(i, -7), b = near(i, 7), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / L, -(b[0] - a[0]) / L] }
-  let cx = 0, cy = 0; for (const p of line) { cx += p[0] / N; cy += p[1] / N }
-  const size = Math.sqrt(sd.reduce((n, d) => n + (d > 0), 0)), rim = size * edgeWidth
-  // l：沿著浸泡方向的深度，0 是最先碰到金屬的地方，1 是最遠的地方；q 是橫向
-  const dx = Math.cos(from * Math.PI / 180), dy = Math.sin(from * Math.PI / 180), P = line.map((p) => p[0] * dx + p[1] * dy), hi = Math.max(...P), lo = Math.min(...P), span = hi - lo
-  const Q = line.map((p) => -p[0] * dy + p[1] * dx), q0 = Math.min(...Q), q1 = Math.max(...Q)
-  const level = (x, y) => (hi - (x * dx + y * dy)) / span, point = (l, q) => { const p = hi - l * span; return [p * dx - q * dy, p * dy + q * dx] }
-  const put = (test) => { const im = g.createImageData(w, h); for (let i = 0; i < sd.length; i++) { im.data[i * 4] = 255; im.data[i * 4 + 3] = 255 * test(sd[i], i) } const t = canvasOf(w, h); ctxOf(t).putImageData(im, 0, 0); g.globalCompositeOperation = 'source-over'; g.drawImage(t, 0, 0) }
-
-  // 外殼：貼著輪廓一圈，外側用大小不一的圓挖掉，圓和圓之間就剩下往外翹的尖角。越遠離金屬面越薄
-  const shell = size * 0.17 * growth * thorns, wet = (l) => clamp(1.12 - (l - cover) * 1.5, 0, 1)
-  put((d, i) => { const t = shell * wet(level(i % w, (i / w) | 0)); return clamp(d + (t < rim ? 0 : t) + 0.5) })
-  g.globalCompositeOperation = 'destination-out'
-  for (let i = rnd() * 40; i < N;) {
-    const r = size * (0.09 + 0.2 * rnd() ** 1.4) * (0.55 + 0.75 * growth), [x, y] = at(i), [nx, ny] = normal(i)
-    g.beginPath(); g.arc(x + nx * (r + rim * 0.5), y + ny * (r + rim * 0.5), r, 0, 7); g.fill(); i += r * (1.35 + 0.35 * rnd())
-  }
-  put((d) => clamp(d + 0.5)) // 其他分開的筆畫不要被挖掉
-  // 液面：液面以上清空，邊緣用一排直立的橢圓挖，剩下一根一根往上爬的舌頭
-  g.globalCompositeOperation = 'destination-out'
-  if (cover < 0.99) {
-    const top = [], cut = canvasOf(w, h), k = ctxOf(cut), ang = Math.atan2(dy, dx)
-    const hole = (l, q, a, b) => { const [x, y] = point(l, q); k.beginPath(); k.ellipse(x, y, a, b, ang, 0, 7); k.fill() }
-    for (let q = q0 - size * 0.1 * rnd(); q < q1 + size * 0.1;) { const b = size * (0.055 + 0.13 * rnd() ** 1.3), a = b * (1.5 + 1.3 * rnd()), l = cover + 0.05 * Math.sin(q / size * 5 + seed) + 0.05 * (rnd() - 0.5); top.push([l, q + b, a, b]); q += b * (1.72 + 0.2 * rnd()) }
-    k.fillStyle = '#fff'; for (const [l, q, a, b] of top) hole(l + a / span, q, a, b)
-    // 每兩個橢圓之間的舌頭高度不同
-    k.beginPath(); const tall = (i) => top[i][0] + top[i][2] / span * (0.75 + 0.55 * rnd()); let first = true
-    for (let i = 0; i < top.length; i++) { const [, q, , b] = top[i], l = tall(i); for (const s of [-0.9, 0, 0.9]) { const p = point(l, q + b * s); first ? k.moveTo(...p) : k.lineTo(...p); first = false } }
-    k.lineTo(...point(3, q1 + S)); k.lineTo(...point(3, q0 - S)); k.closePath(); k.fill()
-    // 液面以下幾個氣泡
-    const n = cover > 0.3 ? 1 + (rnd() > 0.5) : 0, used = []
-    for (let i = 0, t = 0; i < n && t < 300; t++) { const p = at(rnd() * N), u = rnd(), x = p[0] + (cx - p[0]) * u, y = p[1] + (cy - p[1]) * u, l = level(x, y), j = Math.round(y) * w + Math.round(x), r = Math.min(sd[j] - rim * 1.5, (cover - l) * span * 0.5, size * 0.085); if (r < size * 0.04 || used.some((o) => Math.hypot(o[0] - x, o[1] - y) < o[2] + r + rim)) continue; used.push([x, y, r]); k.beginPath(); k.ellipse(x, y, r * 1.2, r, ang, 0, 7); k.fill(); i++ }
-    // 只在東西裡面挖，外殼的刺留著
-    const inside = canvasOf(w, h), im = k.createImageData(w, h); for (let i = 0; i < sd.length; i++) im.data[i * 4 + 3] = 255 * clamp(sd[i] - rim * 0.55 + 0.5); ctxOf(inside).putImageData(im, 0, 0)
-    k.globalCompositeOperation = 'destination-in'; k.drawImage(inside, 0, 0); g.drawImage(cut, 0, 0)
-  }
-  put((d, i) => { const t = rim * (0.5 + 0.35 * wet(level(i % w, (i / w) | 0))); return clamp(t - Math.abs(d) + 0.5) })
-
-  // 刺：像彎刀一樣往外甩，轉彎越來越急，外側岔出倒鉤
-  g.globalCompositeOperation = 'source-over'; g.fillStyle = '#fff'
-  const drops = [], m = S * 0.045, fits = (x, y, a, len, turn) => { for (let i = 0; i <= 60; i++) { const s = i / 60; a += turn * (0.35 + 2.2 * s ** 1.6) / 40; x += Math.cos(a) * len / 60; y += Math.sin(a) * len / 60; if (x < m || x > w - m || y < m || y > h - m) return false } return true }
-  const blade = (x, y, a, len, width, turn, depth = 0) => {
-    for (let i = 0; i < 9 && !fits(x, y, a, len, turn); i++) { len *= 0.86; turn *= 1.06; width *= 0.96 }
-    const n = 60, L = [], R = [], ds = len / n, side = Math.sign(turn), x0 = x, y0 = y
-    for (let i = 0; i <= n; i++) {
-      const s = i / n, half = width * (1 - s) ** 1.25 * (1 + 0.9 * Math.sin(Math.PI * Math.min(1, s * 1.7))), px = -Math.sin(a), py = Math.cos(a)
-      L.push([x + px * half * (side > 0 ? 0.6 : 1.4), y + py * half * (side > 0 ? 0.6 : 1.4)]); R.push([x - px * half * (side > 0 ? 1.4 : 0.6), y - py * half * (side > 0 ? 1.4 : 0.6)])
-      if (depth < 1 && len > size * 0.3 && i === 24) blade(x - side * px * half * 0.5, y - side * py * half * 0.5, a - side * (0.55 + 0.25 * rnd()), len * (0.34 + 0.1 * rnd()), half * 0.7, side * 1.5, 1)
-      a += side * Math.abs(turn) * (0.35 + 2.2 * s ** 1.6) / n * 1.5; x += Math.cos(a) * ds; y += Math.sin(a) * ds
-    }
-    g.beginPath(); L.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); R.reverse().forEach((p) => g.lineTo(...p)); g.closePath(); g.fill()
-    if (!depth) {
-      tips.push([x, y, len]) // 甩出去的水滴
-      for (let i = 0, r = width * (0.42 + 0.3 * rnd()), q = r * 2.4; i < 2 && r > 3.2; i++, r *= 0.5, q += r * 6) { const X = x + Math.cos(a) * q, Y = y + Math.sin(a) * q; if (len > size * 0.35 && X > m && X < w - m && Y > m && Y < h - m) drops.push([X, Y, r]) }
-    }
-  }
-  const wide = blur(mask, w, h, size * 0.16), count = Math.round(3 + 6 * growth), gap = N / count * 0.6, chosen = []
-  const cand = Array.from({ length: Math.ceil(N / 4) }, (_, i) => { const [x, y] = at(i * 4); return [i * 4, 0.75 - wide[clamp(Math.round(y), 0, h - 1) * w + clamp(Math.round(x), 0, w - 1)] + rnd() * 0.3 + 0.35 * wet(level(x, y))] }).sort((a, b) => b[1] - a[1])
-  // 好幾塊（一排字）：每次挑離已經有刺的地方最遠的，刺才不會擠在同一個字上
-  if (many) while (chosen.length < count && cand.length) { let b = 0, v = -9; cand.forEach(([i, s], k) => { const p = at(i), d = Math.min(...chosen.map((j) => Math.hypot(at(j)[0] - p[0], at(j)[1] - p[1])), S), q = s + Math.min(d / size, 1.6) * 0.8; if (q > v) { v = q; b = k } }); chosen.push(cand.splice(b, 1)[0][0]) }
-  else for (const [i] of cand) { if (chosen.length >= count) break; if (chosen.every((j) => Math.min(Math.abs(i - j), N - Math.abs(i - j)) > gap)) chosen.push(i) }
-  chosen.forEach((i, k) => {
-    const [x, y] = at(i), [nx, ny] = normal(i), side = (x < cx ? -1 : 1) * (y < cy + size * 0.2 ? -1 : 1), big = k < 3 ? 1 : 0.55
-    blade(x - nx * rim * 1.5, y - ny * rim * 1.5, Math.atan2(ny, nx) - side * (0.5 + 0.4 * rnd()), size * (0.62 + 0.5 * rnd()) * (0.4 + growth) * (big + 0.05), size * (0.05 + 0.025 * rnd()) * (0.5 + 0.8 * growth) * (0.35 + 0.65 * big), side * (0.8 + 0.7 * rnd()))
-  })
-  const im = g.getImageData(0, 0, w, h).data, raw = new Float32Array(w * h)
-  for (let i = 0; i < raw.length; i++) raw[i] = im[i * 4 + 3] / 255
-  const metal = webbing(raw, w, h, size * web), round = new Uint8Array(w * h)
-  if (web > 0.015) fillHoles(metal, w, h, size * size * 0.011)
-  g.clearRect(0, 0, w, h); for (const d of drops) { g.beginPath(); g.arc(...d, 0, 7); g.fill() }
-  const di = g.getImageData(0, 0, w, h).data; for (let i = 0; i < metal.length; i++) if (di[i * 4 + 3]) { metal[i] = Math.max(metal[i], di[i * 4 + 3] / 255); round[i] = 1 }
-  return { metal, sd, tips, round }
 }
 
 // ───────────────────────── 去背
@@ -288,6 +194,12 @@ export function cutout(image, { outline, keep = [], drop = [] } = {}) {
   const sdBin = p.map((v) => (v > 0.5 ? 1 : 0)), lab2 = new Int32Array(n), areas = [0], st = []
   for (let i = 0; i < n; i++) if (sdBin[i] && !lab2[i]) { let a = 0; st.push(i); lab2[i] = areas.length; while (st.length) { const j = st.pop(), x = j % w; a++; for (const k of [x ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w]) if (k >= 0 && k < n && sdBin[k] && !lab2[k]) { lab2[k] = areas.length; st.push(k) } } areas.push(a) }
   const biggest = Math.max(...areas); for (let i = 0; i < n; i++) if (areas[lab2[i]] < biggest * 0.12 && hint[i] <= 0) p[i] = 0
+  // 掛在旁邊、邊緣糊掉的一塊，是影子不是東西
+  { const on = p.map((v) => (v > 0.5 ? 1 : 0)), core = distance(on, w, h), id = new Int32Array(n), size = [0], kept = [true]; let q = []
+    for (let i = 0; i < n; i++) if (core[i] > 1.8 && !id[i]) { let a = 0, k = size.length, hold = false; q.push(i); id[i] = k; while (q.length) { const j = q.pop(); a++; hold ||= hint[j] > 0 && !outline; for (const m of [j - 1, j + 1, j - w, j + w]) if (core[m] > 1.8 && !id[m]) { id[m] = k; q.push(m) } } size.push(a); kept.push(hold) }
+    for (let t = 0; t < 5; t++) { const next = []; for (let i = w; i < n - w; i++) if (on[i] && !id[i]) { const k = id[i - 1] || id[i + 1] || id[i - w] || id[i + w]; if (k) next.push([i, k]) } for (const [i, k] of next) id[i] = k }
+    const all = size.map(() => 0), hard = size.map(() => 0); for (const s of [1, w]) for (let i = s; i < n - 2 * s; i++) if (on[i] !== on[i + s]) { const k = id[on[i] ? i : i + s]; all[k]++; hard[k] += clamp((diff(i - s, i + 2 * s) - 4) / 10) }
+    const main = Math.max(...size); for (let i = 0; i < n; i++) { const k = id[i]; if (k && !kept[k] && size[k] < main * 0.95 && hard[k] < all[k] * 0.5) p[i] = 0 } }
   fillHoles(p, w, h, n * 0.0012)
   const solid = Float32Array.from(p, (v) => +(v > 0.5)), R = Math.sqrt(biggest) * 0.085, closed = webbing(solid, w, h, R), gap = new Uint8Array(n)
   for (let i = 0; i < n; i++) if (closed[i] > 0.5 && !solid[i] && hint[i] >= 0 && !gap[i]) {
@@ -315,318 +227,569 @@ export function cutout(image, { outline, keep = [], drop = [] } = {}) {
 
 // ───────────────────────── 著色器
 const VERT = `#version 300 es
-out vec2 uv; uniform float flip; void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv = vec2(p.x, mix(p.y, 1.-p.y, flip)); gl_Position = vec4(p*2.-1.,0,1); }`
+void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(p*2.-1.,0.,1.); }`
 const HEAD = `#version 300 es
-precision highp float; precision highp sampler2D; in vec2 uv; out vec4 o;
-float lum(vec3 c){ return dot(c, vec3(.299,.587,.114)); }`
-/** 保留邊緣的平滑（Kuwahara）：照片的雜訊和質感變成一塊一塊的顏色 */
-const PAINT = `${HEAD}
-uniform sampler2D src; uniform vec2 px; uniform float rad;
-void main(){ vec3 m[8]; float s[8]; float n[8]; for(int k=0;k<8;k++){ m[k]=vec3(0); s[k]=0.; n[k]=0.; }
-  int R=int(rad); for(int y=-R;y<=R;y++) for(int x=-R;x<=R;x++){ vec2 d=vec2(x,y); float r=length(d); if(r>rad) continue; vec3 c=texture(src,uv+d*px).rgb; float l=lum(c);
-    float a=(atan(d.y,d.x)/6.2831853+.5)*8.; for(int k=0;k<8;k++){ float q=abs(mod(a-float(k)+4.,8.)-4.); float w=r<.5?1.:max(0.,1.-q)*exp(-r*r/(rad*rad*.5)); m[k]+=c*w; s[k]+=l*l*w; n[k]+=w; } }
-  vec3 t=vec3(0); float W=0.; for(int k=0;k<8;k++){ vec3 c=m[k]/n[k]; float v=max(0.,s[k]/n[k]-lum(c)*lum(c)); float w=1./(1.+pow(v*2600.,3.)); t+=c*w; W+=w; } o=vec4(t/W,1.); }`
-const TENSOR = `${HEAD}
-uniform sampler2D src; uniform vec2 px; float l(vec2 d){ return lum(texture(src,uv+d*px).rgb); }
-void main(){ float a=l(vec2(-1,-1)),b=l(vec2(0,-1)),c=l(vec2(1,-1)),d=l(vec2(-1,0)),e=l(vec2(1,0)),f=l(vec2(-1,1)),g=l(vec2(0,1)),h=l(vec2(1,1)); float x=(c+2.*e+h-a-2.*d-f)/4., y=(f+2.*g+h-a-2.*b-c)/4.; o=vec4(x*x,y*y,x*y,1.); }`
-const SMOOTH = `${HEAD}
-uniform sampler2D src; uniform vec2 px; void main(){ vec4 s=vec4(0); float W=0.; for(int y=-5;y<=5;y++) for(int x=-5;x<=5;x++){ float w=exp(-float(x*x+y*y)/14.); s+=texture(src,uv+vec2(x,y)*px*1.5)*w; W+=w; } o=s/W; }`
-/** 順著輪廓方向找線（FDoG）：斷掉的邊會接成一筆 */
-const INK = `${HEAD}
-uniform sampler2D src, flow; uniform vec2 px; uniform float wide;
-vec2 tang(vec2 p){ vec3 t=texture(flow,p).xyz; float l=.5*(t.x+t.y+sqrt((t.x-t.y)*(t.x-t.y)+4.*t.z*t.z)); vec2 v=vec2(l-t.x,-t.z); return length(v)>1e-7?normalize(v):vec2(0,1); }
-float dog(vec2 p){ vec2 t=tang(p), n=vec2(t.y,-t.x); float a=0.,b=0.,A=0.,B=0.; for(int i=-8;i<=8;i++){ float x=float(i)*.75; float l=lum(texture(src,p+n*x*px).rgb); float w1=exp(-x*x/(2.*wide*wide)), w2=exp(-x*x/(2.*wide*wide*2.56)); a+=l*w1; A+=w1; b+=l*w2; B+=w2; } return a/A-.985*b/B; }
-void main(){ float s=dog(uv), W=1.; for(int k=0;k<2;k++){ vec2 p=uv; vec2 d=tang(p)*(k==0?1.:-1.); for(int i=1;i<=9;i++){ p+=d*px; float w=exp(-float(i*i)/32.); s+=dog(p)*w; W+=w; vec2 t=tang(p); d=dot(t,d)<0.?-t:t; } } s/=W; o=vec4(vec3(1.-smoothstep(-.012,.002,s)),1.); }`
-/** 賽璐珞上色：亮度壓成幾階，暗部偏藍紫，顏色拉飽 */
-const CEL = `${HEAD}
-uniform sampler2D src, ink; uniform vec2 px; uniform float lo, hi;
-vec4 smoother(sampler2D t){ vec2 p=uv/px-.5, f=fract(p); p-=f; vec2 f2=f*f, f3=f2*f, a=(1.-3.*f+3.*f2-f3)/6., b=(4.-6.*f2+3.*f3)/6., d=f3/6., c=1.-a-b-d, s0=a+b, s1=c+d, q0=(p-.5+b/s0)*px, q1=(p+1.5+d/s1)*px; return (texture(t,q0)*s0.x+texture(t,vec2(q1.x,q0.y))*s1.x)*s0.y+(texture(t,vec2(q0.x,q1.y))*s0.x+texture(t,q1)*s1.x)*s1.y; }
-void main(){ vec3 c=smoother(src).rgb; float l=clamp((lum(c)-lo)/max(.05,hi-lo),0.,1.); float q=l*4.; float f=floor(q); float s=f+smoothstep(.42,.58,q-f); float t=mix(.16,1.,pow(s/4.,.85));
-  vec3 h=c/max(.02,lum(c)); h=mix(vec3(1.),h,1.32); vec3 r=clamp(h*t,0.,1.); r=mix(r*vec3(.80,.80,1.10)+vec3(.05,.02,.12),r,smoothstep(.12,.72,t)); r=mix(r,vec3(1.),smoothstep(.93,.99,l)*.85);
-  o=vec4(clamp(r,0.,1.), smoothstep(.22,.78,smoother(ink).r)); }`
+precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D; precision highp samplerCube;
+const float PI=3.14159265, S=${S.toFixed(3)};
+float hash(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float vn(vec3 x){ vec3 i=floor(x),f=fract(x); f=f*f*(3.-2.*f);
+  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z); }
+const vec3 SUN=normalize(vec3(-.45,.75,.62));
+vec3 gamma(vec3 c){ return pow(clamp(c,0.,1.),vec3(1./2.2)); }
+float smin(float a,float b,float k){ float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*h*k/6.; }
+float smax(float a,float b,float k){ return -smin(-a,-b,k); }
+// 膨脹過的東西：r 平面距離（裡面是正的） g 高度平方 b 高度平方的斜率
+uniform sampler2D body, skin; // skin 是 body 抹平過的，金屬包在上面才會滑
+float puffy(vec4 b, float sd, float z){ float far=sqrt(min(sd,0.)*min(sd,0.)+z*z), near=(z*z-b.g)/sqrt(4.*z*z+b.b*b.b+1e-5); return mix(near,far,smoothstep(.05,.09,-sd)); }
+float solid(sampler2D t, vec3 p){ vec4 b=texture(t,clamp(p.xy/S*.5+.5,.002,.998)); return puffy(b,b.r-length(max(abs(p.xy)-S*.995,0.)),p.z); }
+`
+/** 金屬的枝條和包覆層 → 立體的距離場，一層一層畫。r 枝條 g 什麼時候長出來 b 包到哪裡 a 包多厚 */
+const BAKE = `${HEAD}
+uniform sampler2D segs; uniform int count; uniform float z, level, thick, seed, calm; uniform vec2 dir, size; uniform vec3 box; out vec4 o;
+void main(){ vec3 p=vec3(gl_FragCoord.xy/size*2.-1.,z)*box; float k=.034, sum=0., cur=1e9, first=0., id=-1., bs=0.;
+  for(int i=0;i<count;i++){ vec4 a=texelFetch(segs,ivec2(i,0),0), b=texelFetch(segs,ivec2(i,1),0), m=texelFetch(segs,ivec2(i,2),0);
+    if(m.x!=id){ if(id>=0.){ float e=exp(-cur/k); sum+=e; bs+=e*first; } id=m.x; cur=1e9; }
+    vec3 ba=b.xyz-a.xyz, pa=p-a.xyz; float t=clamp(dot(pa,ba)/max(1e-8,dot(ba,ba)),0.,1.), d=length(pa-ba*t)-mix(a.w,b.w,t); if(d<cur){ cur=d; first=mix(m.y,m.z,t); } }
+  if(id>=0.){ float e=exp(-cur/k); sum+=e; bs+=e*first; }
+  float branch=-k*log(max(sum,1e-30)), birth=bs/max(sum,1e-30);
+  // 包覆層的邊緣一條一條往下流
+  float along=dot(p.xy,vec2(-dir.y,dir.x)), down=dot(p.xy,dir);
+  float lobes=.10*sin(along*7.+seed*1.7+2.*vn(vec3(along*3.,p.z*2.,seed)))+.13*(vn(vec3(along*5.5+seed,p.z*3.,3.))-.5)+.05*sin(p.z*9.+along*5.);
+  float region=(level+(abs(level)>5.?0.:1.)*lobes-down)*.72, t=thick*(.55+1.5*vn(vec3(p.xy*2.6+.5*sin(p.yx*4.+seed),p.z*2.+seed))*calm+.75*(1.-calm));
+  o=vec4(branch,birth,clamp(region,-1.,1.),t+thick*.9*exp(-pow((region+.05)/.045,2.))); }`
+/** 攝影棚：大片柔光、黑旗、色片。金屬好不好看全看它照到什麼 */
+const ENV = `${HEAD}
+uniform int face; uniform float size, dark; uniform vec3 g0,g1,g2,back; out vec4 o;
+float lum3(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
+float lamp(vec3 d, vec3 c, vec3 u, vec2 s, float e){ vec3 v=normalize(cross(c,u)); u=cross(v,c); float w=dot(d,c); if(w<=0.) return 0.; vec2 q=abs(vec2(dot(d,v),dot(d,u))/w)-s; return smoothstep(e,-e,max(q.x,q.y)); }
+void main(){ vec2 c=gl_FragCoord.xy/size*2.-1.; vec3 d=face==0?vec3(1,-c.y,-c.x):face==1?vec3(-1,-c.y,c.x):face==2?vec3(c.x,1,c.y):face==3?vec3(c.x,-1,-c.y):face==4?vec3(c.x,-c.y,1):vec3(-c.x,-c.y,-1); d=normalize(d);
+  vec3 w=normalize(d+.16*sin(d.yzx*vec3(3.1,3.7,2.9)+vec3(1.3,.4,2.1))+.07*sin(d.zxy*vec3(7.,6.,8.)+vec3(.3,2.4,1.1)));
+  float a=acos(clamp(w.z,-1.,1.)), th=atan(w.y,w.x);
+  vec3 low=mix(vec3(.012,.012,.022),mix(g0,vec3(lum3(g0)),.25)*1.05,smoothstep(.15,.95,.5+.5*sin(w.x*3.4+w.z*4.6+2.*w.y+1.2))), col=mix(low,vec3(1.),smoothstep(-.42,.30,w.y+.25*sin(w.x*4.+1.))); col=mix(col,vec3(.012,.012,.018),dark);
+  // 正面（鏡頭後面）是暗的，帶色片
+  float r=a+.22*sin(th*2.+.7)+.10*sin(th*5.+2.), sw=sin(a*7.+3.*sin(th+.6)+2.*w.x);
+  vec3 dusk=mix(g0*.10,g0*1.15,smoothstep(-.7,.8,sw*.75+w.y+.4*w.x)); dusk=mix(dusk,vec3(1.5),smoothstep(.94,.99,sin(a*5.2+2.*sin(th*2.+.4)))*.8);
+  dusk=mix(dusk,g1*1.5,smoothstep(.10,.30,sin(th*1.5+1.2)*sin(a*3.4)-.42+.3*w.x)); col=mix(dusk,col,smoothstep(.62,.80,r));
+  // 黑旗：讓反光有硬的明暗交界
+  col=mix(col,vec3(.006,.006,.012),smoothstep(.70,.76,r)*(1.-smoothstep(.92,1.06,r+.10*sin(th*3.)))*.97);
+  col=mix(col,vec3(.01),smoothstep(.05,.0,abs(w.y+.16+.10*sin(w.x*3.))-.045)*smoothstep(1.1,1.4,a)*.9*(1.-dark));
+  // 柔光箱
+  col=mix(col,vec3(4.6),lamp(w,normalize(vec3(-.55,.72,.62)),vec3(0,1,0),vec2(.42,.20),.03)); col=mix(col,vec3(3.4),lamp(w,normalize(vec3(.86,.30,.40)),vec3(0,1,0),vec2(.10,.62),.025));
+  col=mix(col,vec3(2.6)*mix(vec3(1),g2,.55),lamp(w,normalize(vec3(.25,-.80,.50)),vec3(1,0,0),vec2(.10,.55),.04));
+  col=mix(col,g2*2.2,lamp(w,normalize(vec3(-.92,-.18,.30)),vec3(0,1,.2),vec2(.05,.5),.05)*.9); col=mix(col,g1*2.4,lamp(w,normalize(vec3(.62,-.42,-.15)),vec3(.3,1,0),vec2(.13,.30),.05)*.85);
+  col+=dark*(g0*1.7*smoothstep(.55,.95,vn(w*2.3+4.))+vec3(.5,.75,.85)*1.5*smoothstep(.62,.9,vn(w*2.1+11.)));
+  // 貼近輪廓的地方：一圈黑，裡面有地板的反光，最外面照到背景
+  float rim=smoothstep(2.02,2.12,a)*(1.-smoothstep(2.80,2.90,a)), floor_=smoothstep(.15,.75,sin(a*9.+1.6*sin(th*2.+1.)+.8*w.x)); vec3 edge=mix(vec3(.02,.02,.03),mix(g0,vec3(.5),.25)*1.1,floor_*.75);
+  col=mix(col,edge,rim*(1.-.6*dark)); col=mix(col,back*.9,smoothstep(2.86,2.98,a)); o=vec4(col,1.); }`
+/** 飄在旁邊的白模：軟泥、結晶、滾花環、漏斗、鐵絲球、粗胚方塊。a 是離鏡頭多遠，和主角比前後用 */
+const PROPS = `${HEAD}
+uniform vec4 pp[6], pq[6]; uniform int props; uniform vec2 res, jit, off; uniform float half_; out vec4 o;
+vec3 turn(vec4 k, vec3 v){ return v+2.*cross(k.xyz,cross(k.xyz,v)+k.w*v); }
+float seg2(vec2 p, vec2 a, vec2 b){ vec2 d=b-a; return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.)); }
+float shapeOf(vec3 p, int k){
+  if(k==0){ float d=length((p-vec3(-.08,.04,0.))*vec3(.9,1.1,1.))-.36; d=smin(d,length(p-vec3(.40,.16,.05))-.24,.60); d=smin(d,length(p-vec3(-.52,-.22,.1))-.15,.62); d=smin(d,length(p-vec3(.20,-.44,-.05))-.12,.62); d=smin(d,length(p-vec3(-.30,.50,-.1))-.10,.62); d=smin(d,length(p-vec3(.72,-.10,.1))-.10,.58);
+    d=smax(d,-(length((p.xy-vec2(.02,.10)))-.13),.20); return smax(d,-(length((p.xy-vec2(.47,.16))*vec2(1.,1.3))-.085),.16)*.8; }
+  if(k==1){ vec3 q=abs(p); float h=max(q.x*.866+q.z*.5,q.z); return max(h-.30,(h*.62+(q.y-.78)*.5))*.9-.012; }
+  if(k==2){ float a=atan(p.z,p.x), R=length(p.xz); vec2 q=abs(vec2(R-.52,p.y))-vec2(.21,.17); float d=length(max(q,0.))+min(max(q.x,q.y),0.)-.035; return (d+.010*cos(a*52.)*smoothstep(.70,.74,R))*.85; }
+  if(k==3){ vec2 q=vec2(length(p.xz),p.y); float d=min(seg2(q,vec2(.17,-.74),vec2(.17,-.12)),seg2(q,vec2(.17,-.12),vec2(.60,.60)))-.045; d=smin(d,length(vec2(q.x-.62,q.y-.62))-.055,.05); return smin(d,length(vec2(q.x-.19,q.y+.74))-.05,.04); }
+  if(k==4){ float d=1e9; for(int i=0;i<4;i++){ float a=float(i)*.785398; vec3 q=vec3(cos(a)*p.x+sin(a)*p.z,p.y,-sin(a)*p.x+cos(a)*p.z); d=min(d,length(vec2(length(q.xy)-.72,q.z))-.022); } for(int i=-1;i<2;i++){ float y=float(i)*.36; d=min(d,length(vec2(length(p.xz)-sqrt(.5184-y*y),p.y-y))-.022); } return d; }
+  float n=vn(p*2.6+3.)*.5+vn(p*6.+1.)*.16; vec3 q=abs(p)-vec3(.46,.36,.40); return (length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-.12-(n-.34)*.22)*.7; }
+void main(){ vec2 q=(gl_FragCoord.xy+jit-.5*res)/res.y*2.-off; vec3 ro=vec3(0,0,6.), rd=normalize(vec3(q*half_,-6.)); vec4 best=vec4(0,0,0,1e4);
+  for(int i=0;i<props;i++){ vec4 c=pp[i]; float s=fract(c.w)*2.; int kind=int(floor(c.w)); vec3 oc=ro-c.xyz; float b=dot(oc,rd), h=b*b-dot(oc,oc)+s*s*1.05; if(h<0.) continue; h=sqrt(h); float t=-b-h; if(t>best.w) continue;
+    vec4 iq=vec4(-pq[i].xyz,pq[i].w); vec3 o1=turn(iq,oc)/s, d1=turn(iq,rd); float u=t/s, end=min(-b+h,best.w)/s; bool ok=false; for(int j=0;j<70;j++){ float d=shapeOf(o1+d1*u,kind); if(d<.0012){ ok=true; break; } u+=d*.92; if(u>end) break; } if(!ok) continue;
+    vec3 p=o1+d1*u; vec2 e=vec2(1,-1)*.004; vec3 n=normalize(e.xyy*shapeOf(p+e.xyy,kind)+e.yyx*shapeOf(p+e.yyx,kind)+e.yxy*shapeOf(p+e.yxy,kind)+e.xxx*shapeOf(p+e.xxx,kind)), N=turn(pq[i],n), l=turn(iq,SUN);
+    float ao=0.; for(int j=1;j<=4;j++){ float g=.07*float(j); ao+=(g-shapeOf(p+n*g,kind))/float(j); } ao=clamp(1.-1.1*ao,0.,1.);
+    float sh=1., q=.06; for(int j=0;j<12;j++){ float d=shapeOf(p+n*.02+l*q,kind); sh=min(sh,.5+5.*d/q*.5); q+=clamp(d,.04,.2); if(sh<.05||q>1.6) break; } sh=smoothstep(0.,1.,clamp(sh,0.,1.));
+    best=vec4(vec3(.90,.90,.91)*(.60+.14*N.y+.14*N.z+.36*smoothstep(-.25,1.,dot(N,SUN))*mix(.3,1.,sh))*mix(vec3(.46,.46,.52),vec3(1.),ao),u*s); } o=vec4(gamma(best.rgb),best.w-6.); }`
 const MAIN = `${HEAD}
-uniform sampler2D field, body, photo, cel, lut; uniform vec2 grid, res; uniform float time, dip, fringe, tint, wob, lineW, live, edge; uniform vec3 ink; uniform int back, view; uniform vec4 stars[8]; uniform vec4 frame;
-const float PI=3.14159265;
-float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
-float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<5;i++){ s+=a*vn(p); p=p*2.03+7.1; a*=.5; } return s; }
-// 三次內插：反射會把雙線性的折角放大成一格一格
-vec4 cubic(sampler2D t, vec2 u){ vec2 p=u*grid-.5, f=fract(p); p-=f; vec2 f2=f*f,f3=f2*f, a=(1.-3.*f+3.*f2-f3)/6., b=(4.-6.*f2+3.*f3)/6., d=f3/6., c=1.-a-b-d; vec2 s0=a+b,s1=c+d, t0=p-.5+b/s0+0., t1=p+1.5+d/s1; t0=(t0+.0)/grid+0.*u; t1=(t1)/grid; t0+=0.; vec2 o0=(p-1.+b/s0+.5)/grid, o1=(p+1.+d/s1+.5)/grid; return (texture(t,vec2(o0.x,o0.y))*s0.x+texture(t,vec2(o1.x,o0.y))*s1.x)*s0.y+(texture(t,vec2(o0.x,o1.y))*s0.x+texture(t,vec2(o1.x,o1.y))*s1.x)*s1.y; }
-// 配色表是積分過的，兩點相減就是這一段的平均色：硬邊不會有鋸齒
-vec3 lutAt(float x){ x=clamp(x,0.,1.)*1023.; float i=floor(x); return mix(texelFetch(lut,ivec2(int(i),0),0).rgb, texelFetch(lut,ivec2(min(int(i)+1,1023),0),0).rgb, x-i); }
-vec3 band(float t, float w){ w=clamp(w,.0015,.45); t=clamp(t,w,1.-w); return (lutAt(t+w)-lutAt(t-w))/max(1e-5,min(1.,t+w)-max(0.,t-w)); }
-vec2 swirl(vec2 g){ vec2 q=g*.0105; float t=time*.55; for(int i=0;i<4;i++){ float k=float(i); q+=.62*vec2(sin(q.y*1.55+t*(.6+.1*k)+k*1.7), cos(q.x*1.35-t*(.5+.08*k)+k*2.3)); } return vec2(sin(q.x*1.2), cos(q.y*1.2)); }
-vec3 chrome(vec3 n, vec2 g, float thick, vec3 near){
-  n=normalize(vec3(n.xy+swirl(g)*(.10+.20*smoothstep(.0,.35,thick)), n.z)); vec3 r=vec3(2.*n.z*n.xy, 2.*n.z*n.z-1.);
-  float t=.5+.5*clamp(-r.y*.9+r.x*.28,-1.,1.); t+=.05*sin(r.x*3.+g.x*.008); float w=max(fwidth(t)*.75,.0015); w=min(w,.12);
-  vec3 c=vec3(band(t+fringe,w).r, band(t,w).g, band(t-fringe,w).b); float l=lum(c);
-  c=mix(c, c*(.35+1.1*near), tint*4.*(1.-l)*l*2.); return c; }
-float front(vec2 p){ return (p.x*.94+(p.y-.5)*.28+.03*sin(p.y*7.+time*.7)+.018*sin(p.y*17.-time*1.1)) - (dip*1.5-.25); }
-float dots(vec2 g, float s, float v){ vec2 q=mat2(.7071,-.7071,.7071,.7071)*g/s; vec2 f=fract(q)-.5; float r=sqrt(clamp(v,0.,1.)/PI)*1.18; float d=length(f)-r; return 1.-smoothstep(-.7,.7,d/max(1e-4,fwidth(q.x))); }
-vec4 over(vec4 a, vec4 b){ return vec4(b.rgb+a.rgb*(1.-b.a), b.a+a.a*(1.-b.a)); } // 預乘
-vec4 pre(vec3 c, float a){ return vec4(c*a,a); }
-vec3 sky(vec2 p){ float asp=grid.x/grid.y; vec3 c=mix(vec3(.36,.56,.92),vec3(.98,.74,.84),smoothstep(-.1,1.05,p.y)); c=mix(c,vec3(1.,.93,.86),smoothstep(.72,1.1,p.y)*.7);
-  float y=p.y; p.x*=asp; float f=fbm(vec2(p.x*2.6+time*.008,y*4.6))+ .28*fbm(p*11.); float d=f-(.92-.42*smoothstep(.25,1.,y)); float e=fbm(vec2(p.x*2.6+.045,y*4.6-.12))+.28*fbm(p*11.+.4)-(.92-.42*smoothstep(.25,1.,y));
-  float a=smoothstep(0.,.012,d); vec3 k=mix(vec3(.80,.74,.93),vec3(1.,.985,.97),smoothstep(-.01,.02,d-e+.02)); return mix(c,k,a*.95); }
-void main(){
-  vec2 g=uv*grid, p=uv; float pxl=grid.x/res.x; // 一個螢幕像素等於幾個網格 px
-  float fr=front(p), two=1.-smoothstep(-.001,.001,fr); float seam=(dip>.001&&dip<.999)?1.:0.;
-  vec2 warp=swirl(g*.4+40.)*wob/grid; vec4 bd0=texture(body,uv); warp*=smoothstep(0.,60.,-bd0.x*${UNIT}.)+.12;
-  vec4 f=cubic(field,uv+warp); vec4 bd=cubic(body,uv+warp*.12); float dS=bd.x*${UNIT}., dM=f.w*${UNIT}.;
-  // 背景
-  vec4 c=vec4(0);
-  if(back==1){ float v=vn(g*.7)*.5+vn(g*2.3)*.5; vec3 b=vec3(.028,.027,.036)+.02*v; vec2 q=vec2(g.x*.9+g.y*.35,g.y-g.x*.35); b+=.10*step(.9975,vn(vec2(q.x*.016,q.y*.9)))*vn(q*.05); c=vec4(b,1.); }
-  if(back==2) c=vec4(vec3(.965,.968,.985),1.);
-  if(back==3) c=vec4(sky(p),1.);
-  if(back==4||back==5){ c=vec4(.98,.98,.99,1.); }
-  if(back==4&&view==0){ vec2 d=p-.5; d.x*=grid.x/grid.y; float a=atan(d.y,d.x)*42., k=floor(a), r=length(d); float h=hash(vec2(k,3.)); float e=abs(fract(a)-.5)*2.; float L=.34+.16*h+.05*step(.6,fract(h*7.)); float th=smoothstep(L,L+.42,r)*(.35+.65*hash(vec2(k,9.))); float ln=1.-smoothstep(th-.04,th+.04,e); c.rgb=mix(c.rgb,ink,ln*step(L,r)); }
-  if(view>0) c=vec4(0);
-  if(back==5&&view==0){ float v=smoothstep(.05,1.15,p.y+.25*(p.x-.5)); c.rgb=mix(c.rgb,mix(ink,vec3(.55,.6,.9),.35),dots(g,9.,v*.62)); }
-  // 真實的那一側：原本的照片
-  vec4 ph=texture(photo,uv); float inF=step(frame.x,uv.x)*step(uv.x,frame.z)*step(frame.y,uv.y)*step(uv.y,frame.w);
-  vec4 A=over(c,pre(ph.rgb,ph.a*inF));
-  if(view==4){ o=pre(ph.rgb,ph.a*inF); return; }
-  if(view==1){ float k=smoothstep(-1.,1.,dS); o=pre(ph.rgb,ph.a*inF*k); return; }
-  if(view==2){ o=pre(ink,smoothstep(-1.,1.,dM)); return; }
-  // 二次元的那一側
-  float aa=pxl*.75; vec4 B=c; float on=smoothstep(-aa,aa,dS);
-  vec4 ce=texture(cel,uv); vec3 toon=ce.rgb;
-  float sh=texture(field,uv-vec2(9.,13.)/grid).w*${UNIT}.; if(view==0) toon=mix(toon,toon*vec3(.52,.50,.74),smoothstep(-aa,aa,sh)); // 金屬落在東西上的影子，硬邊
-  toon=mix(toon,ink,ce.a*smoothstep(.5,3.5,dS)*.92);
-  float lw=lineW*(.75+.55*vn(g*.02+3.)); 
-  B=over(B,pre(ink,smoothstep(-lw-aa,-lw+aa,dS))); B=over(B,pre(toon,on)); if(view==3){ o=B; return; }
-  // 金屬
-  float m=smoothstep(-aa,aa,dM); float uu=max(f.x,1e-5); vec3 n=normalize(vec3(-f.yz, 2.*sqrt(uu)+1e-3));
-  vec2 gd=cubic(body,uv+warp).zw; n=normalize(mix(n,normalize(vec3(-gd*1.15,1.)),edge*bd.y*step(.0005,uu)*(1.-smoothstep(.10,.24,sqrt(uu))))); vec3 near=texture(cel,clamp(uv+n.xy*-.06,0.,1.)).rgb*step(-60.,dS)+vec3(.5)*step(dS,-60.);
-  float dir=.8+.7*smoothstep(-.6,.8,-(gd.x*.5+gd.y)); float mw=lineW*dir*(.8+.4*vn(g*.03));
-  B=over(B,pre(ink,smoothstep(-mw-aa,-mw+aa,dM)));
-  vec3 mc=chrome(n,g,sqrt(uu),near); float sp=smoothstep(.93,.96,dot(n,normalize(vec3(-.42,-.62,.66)))); mc=mix(mc,vec3(1.),sp*m);
-  B=over(B,pre(mc,m));
-  // 亮點
-  for(int i=0;i<8;i++){ vec4 s=stars[i]; if(s.z<=0.) continue; float tw=live>.5?pow(max(0.,sin(time*1.3+s.w)),6.):.75; vec2 d=abs(g-s.xy)/(s.z*(.35+.65*tw)+1e-3); float q=pow(d.x,.52)+pow(d.y,.52); float w=fwidth(q); B=over(B,pre(ink,(1.-smoothstep(1.16-w,1.16+w,q))*step(.04,tw)*(back==1||back==3?0.:1.))); B=over(B,pre(vec3(1.),(1.-smoothstep(1.-w,1.+w,q))*step(.04,tw))); }
-  vec4 R=mix(A,B,two);
-  // 交界：一條流動的金屬
-  if(seam>.5){ float e=.75; float half_=(15.+9.*sin(p.y*9.+time*.9)+6.*sin(p.y*23.-time*1.7))*smoothstep(0.,.12,dip)*smoothstep(1.,.88,dip); float x=fr*grid.x; float dx=(front(p+vec2(1./grid.x,0.))-fr)*grid.x, dy=(front(p+vec2(0.,1./grid.y))-fr)*grid.x; float d=(half_-abs(x));
-    float us=max(1e-3,(half_*half_-x*x)*2.); vec3 ns=normalize(vec3(4.*x*vec2(dx,dy), 2.*sqrt(us))); R=over(R,pre(ink,smoothstep(-lineW-aa,-lineW+aa,d))); R=over(R,pre(chrome(ns,g,sqrt(us)/${UNIT}.,vec3(.6)),smoothstep(-aa,aa,d))); }
-  o=R; }`
+uniform sampler3D vol; uniform sampler2D photo, around; uniform samplerCube env; uniform vec3 box, vox, tint, back; uniform vec2 res, jit, off; uniform float fine, neck, half_, level, film, split, time, grow, clay, bump, wob; uniform mat3 rot; uniform int sky, matte; out vec4 o;
+// 三次內插：法線才會平滑，反光才像液體
+vec4 cubic(sampler2D t, vec2 uv){ vec2 n=vec2(textureSize(t,0)), p=uv*n-.5, f=fract(p); p-=f; vec2 f2=f*f,f3=f2*f, a=(1.-3.*f+3.*f2-f3)/6., b=(4.-6.*f2+3.*f3)/6., d=f3/6., c=1.-a-b-d, s0=a+b, s1=c+d, q0=(p-.5+b/s0)/n, q1=(p+1.5+d/s1)/n;
+  return (texture(t,q0)*s0.x+texture(t,vec2(q1.x,q0.y))*s1.x)*s0.y+(texture(t,vec2(q0.x,q1.y))*s0.x+texture(t,q1)*s1.x)*s1.y; }
+vec4 cubic3(vec3 u){ u=u*vox-.5; vec3 f=fract(u); u-=f; vec3 f2=f*f,f3=f2*f, a=(1.-3.*f+3.*f2-f3)/6., b=(4.-6.*f2+3.*f3)/6., d=f3/6., c=1.-a-b-d, s0=a+b, s1=c+d, p=(u-.5+b/s0)/vox, q=(u+1.5+d/s1)/vox;
+  #define T(X,Y,Z) texture(vol,vec3(X,Y,Z))
+  return mix(mix(mix(T(p.x,p.y,p.z),T(q.x,p.y,p.z),s1.x),mix(T(p.x,q.y,p.z),T(q.x,q.y,p.z),s1.x),s1.y),mix(mix(T(p.x,p.y,q.z),T(q.x,p.y,q.z),s1.x),mix(T(p.x,q.y,q.z),T(q.x,q.y,q.z),s1.x),s1.y),s1.z); }
+vec3 toUv(vec3 p){ return p/box*.5+.5; }
+vec2 bodyUv(vec3 p){ return p.xy/S*.5+.5; }
+// 金屬 = 枝條 + 包覆層，接的地方像表面張力那樣填圓
+float join(vec4 v, float so){ return smin(v.r+max(0.,v.g-grow)*.35, smax(so-v.a, v.b+max(0.,.5-grow)*2., .05*min(1.,neck*16.)), neck); }
+vec3 flow(vec3 p){ return p+wob*vec3(sin(p.y*5.+time)+sin(p.z*7.-time),sin(p.x*4.6-time)+sin(p.z*6.+time),sin(p.x*5.2+p.y*4.+time)); }
+float metal(vec3 p){ p=flow(p); return join(texture(vol,clamp(toUv(p),.004,.996)),solid(skin,p))+length(max(abs(p)-box*.985,0.)); }
+float metalC(vec3 p){ vec4 b=cubic(skin,clamp(bodyUv(p),.004,.996)); return join(cubic3(toUv(p)),puffy(b,b.r,p.z)); }
+vec3 metalN(vec3 p){ p=flow(p); vec2 e=vec2(1,-1)*fine; return normalize(e.xyy*metalC(p+e.xyy)+e.yyx*metalC(p+e.yyx)+e.yxy*metalC(p+e.yxy)+e.xxx*metalC(p+e.xxx)); }
+vec3 metalFast(vec3 p){ vec2 e=vec2(1,-1)*.014; return normalize(e.xyy*metal(p+e.xyy)+e.yyx*metal(p+e.yyx)+e.yxy*metal(p+e.yxy)+e.xxx*metal(p+e.xxx)); }
+vec3 bodyN(vec3 p){ vec2 e=vec2(.004,0.), u=bodyUv(p); float dx=(cubic(body,u+e.xy).g-cubic(body,u-e.xy).g)/(4.*S*e.x), dy=(cubic(body,u+e.yx).g-cubic(body,u-e.yx).g)/(4.*S*e.x); return normalize(vec3(-dx,-dy,2.*p.z+sign(p.z)*1e-3)); }
+float lum(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
+float occAll(vec3 p, vec3 n){ float s=0., w=1.; for(int i=1;i<=5;i++){ float h=.022*float(i*i)*.55+.012; s+=(h-min(metal(p+n*h),solid(body,p+n*h)))*w; w*=.72; } return clamp(1.-1.9*s,0.,1.); }
+float occMetal(vec3 p, vec3 n){ float s=0., w=1.; for(int i=1;i<=5;i++){ float h=.03*float(i); s+=max(0.,h-metal(p+n*h))*w; w*=.75; } return clamp(1.-2.4*s,0.,1.); }
+float shadow(vec3 p, vec3 l){ float t=.03,r=1.; for(int i=0;i<18;i++){ float d=metal(p+l*t); r=min(r,.5+7.*d/t*.5); if(r<.02) break; t+=clamp(d,.02,.09); if(t>1.1) break; } return smoothstep(0.,1.,clamp(r,0.,1.)); }
+vec3 E(vec3 d, float l){ return textureLod(env,d,l).rgb; }
+vec3 plaster(vec3 n, float sh, float ao){ return vec3(.90,.90,.91)*(.57+.14*n.y+.17*n.z+.42*smoothstep(-.25,1.,dot(n,SUN))*mix(.35,1.,sh)-.10)*mix(vec3(.30,.29,.36),vec3(1.),ao); }
+/** 東西：照片原本的顏色，或白模 */
+vec3 object(vec3 p, vec3 v, bool cheap){ vec3 n=bodyN(p); vec2 u=bodyUv(p); vec3 a=texture(photo,u).rgb; a*=a;
+  float g=lum(a), gb=lum(textureLod(photo,u,5.).rgb); gb*=gb; float carve=clamp(pow((g+.02)/(gb+.02),.28),.62,1.12); // 白模保留照片的明暗細節
+  if(cheap) return mix(a*1.05,plaster(n,1.,1.)*carve,clay);
+  float ao=occMetal(p,n), sh=shadow(p+n*.012,SUN), nl=max(dot(n,SUN),0.); vec3 real=mix(a*1.04,a*(.70+.36*nl*sh+.10*n.z),.75)*mix(vec3(.30,.29,.36),vec3(1.),ao);
+  float f=pow(1.-max(dot(n,v),0.),5.); return mix(real,plaster(n,sh,ao)*carve,clay)*mix(.72,1.,sh)+E(reflect(-v,n),4.5)*(.02+.10*f)*(1.-.5*clay)*ao; }
+vec3 thinFilm(float c, float th){ float x=2.*1.35*th*sqrt(1.-(1.-c*c)/1.82); return .5+.5*cos(2.*PI*x/vec3(.650,.532,.450)); }
+vec3 backdrop(vec2 q){ if(sky==0) return max(back,0.); float y=q.y*.5+.5, n=0., a=.5; vec3 c=mix(vec3(.93,.70,.80),vec3(.42,.58,.88),smoothstep(.12,.92,y)), s=vec3(q.x*1.1,q.y*2.6,2.); for(int i=0;i<5;i++){ n+=a*vn(s); s=s*2.1+3.; a*=.5; } c=mix(c,vec3(1.,.90,.93),smoothstep(.48,.80,n)*.75); return c*c; }
+vec3 tone(vec3 c){ c=c*(1.+c/14.)/(1.+c*.55)*1.42; c=pow(clamp(c,0.,1.),vec3(1./2.2)); return mix(c,c*c*(3.-2.*c),.55); }
+/** 像素游標，永遠在最上面 */
+uniform vec4 px[4]; uniform int props, cursors;
+const uint ARROW[16]=uint[16](1u,3u,5u,9u,17u,33u,65u,129u,257u,993u,73u,149u,147u,289u,288u,192u);
+vec4 cursor(vec2 q){ for(int i=0;i<cursors;i++){ vec2 d=q-px[i].xy; float a=px[i].w; d=vec2(cos(a)*d.x+sin(a)*d.y,-sin(a)*d.x+cos(a)*d.y)/px[i].z; ivec2 g=ivec2(floor(vec2(d.x*16.+5.,8.-d.y*16.))); if(g.x<0||g.y<0||g.x>10||g.y>15) continue;
+    uint row=ARROW[g.y], bit=1u<<uint(g.x); if((row&bit)!=0u) return vec4(.03,.03,.04,1.); if((row&(bit-1u))!=0u&&row>bit) return vec4(1.); } return vec4(0); }
+void main(){ vec2 q=(gl_FragCoord.xy+jit-.5*res)/res.y*2.-off; vec3 ro=vec3(0,0,6.), rd=normalize(vec3(q*half_,-6.)), vro=rot*ro, vrd=rot*rd;
+  vec4 cu=cursor(q*half_); if(cu.a>0.){ o=vec4(gamma(cu.rgb),1.); return; }
+  vec3 inv=1./vrd, t0=(-box-vro)*inv, t1=(box-vro)*inv, mn=min(t0,t1), mx=max(t0,t1); float t=max(max(mn.x,mn.y),mn.z), end=min(min(mx.x,mx.y),mx.z); int hit=0;
+  if(t<end) for(int i=0;i<110;i++){ vec3 p=vro+vrd*t; float dm=metal(p), ds=solid(body,p), d=min(dm,ds); if(d<.0016){ hit=dm<ds+.001?1:2; break; } t+=d*.86; if(t>end) break; }
+  if(hit>0) for(int i=0;i<2;i++){ vec3 p=vro+vrd*t; float dm=metal(p), ds=solid(body,p); t+=min(dm,ds)*.9; hit=dm<ds?1:2; }
+  if(props>0){ vec4 pr=texelFetch(around,ivec2(gl_FragCoord.xy),0); if(pr.a<(hit>0?t-6.:99.)){ o=vec4(pr.rgb,1.); return; } }
+  if(hit==0){ o=back.x<0.?vec4(0):vec4(gamma(backdrop(q+off)),1.); return; }
+  vec3 p=vro+vrd*t, v=-vrd; if(hit==2){ o=vec4(gamma(object(p,v,false)),1.); return; }
+  for(int i=0;i<3;i++) t+=metalC(flow(vro+vrd*t))*.8; p=vro+vrd*t; vec3 n=metalN(p);
+  if(matte==1){ o=vec4(gamma(plaster(n,shadow(p+n*.02,SUN),occAll(p,n))*vec3(.62,.64,.70)),1.); return; }
+  // 薄薄蓋住的地方，下面的細節會透出來
+  float near=smoothstep(.05,.02,solid(body,p))*bump; if(near>.01){ vec2 u=bodyUv(p), e=vec2(.0035,0.); vec2 g=vec2(lum(textureLod(photo,u+e.xy,2.2).rgb)-lum(textureLod(photo,u-e.xy,2.2).rgb),lum(textureLod(photo,u+e.yx,2.2).rgb)-lum(textureLod(photo,u-e.yx,2.2).rgb)); n=normalize(n-near*vec3(g,0.)*2.2); }
+  n=normalize(n*vec3(level,level,1.)); if(dot(n,v)<0.) n=normalize(n-v*dot(n,v)*1.02); // 細的東西把正面攤平一點，深色才看得到
+  // 反射的光線再走一次：照到自己、照到東西
+  vec3 r=reflect(-v,n); float tr=.02, nv=max(dot(n,v),0.); int h2=0; for(int i=0;i<34;i++){ vec3 s=p+n*.012+r*tr; float dm=metal(s), ds=solid(body,s), d=min(dm,ds); if(d<.004){ h2=dm<ds?1:2; break; } tr+=max(d*.95,.006); if(tr>1.6) break; }
+  mat3 out3=transpose(rot); vec3 cr=out3*r, cn=out3*n, s=p+n*.012+r*tr; float lod=clamp(log2(max(length(dFdx(cr)),length(dFdy(cr)))*320.+1e-4),0.,6.);
+  vec3 c=vec3(E(normalize(cr+cn*split),lod).r,E(cr,lod).g,E(normalize(cr-cn*split),lod).b);
+  if(h2>0) c=mix(c,h2==1?E(out3*reflect(r,metalFast(s)),max(lod,1.5))*tint*mix(.55,.95,smoothstep(0.,.5,tr)):object(s,-r,true)*.95,smoothstep(.02,.09,tr)); // 貼太近的不算，接縫才乾淨
+  c*=mix(vec3(1.),thinFilm(nv,.36+.22*vn(p*2.2+3.)+.10*p.y)*1.75,film*(1.-.5*nv)); c*=(tint+(1.-tint)*pow(1.-nv,5.))*mix(.45,1.,occAll(p,n));
+  o=vec4(tone(c),1.); }`
+const COPY = `${HEAD}
+uniform sampler2D acc; out vec4 o; void main(){ o=texelFetch(acc,ivec2(gl_FragCoord.xy),0); }`
 
-// ───────────────────────── 畫布
-export class Metal {
+// ───────────────────────── 畫
+const mix = (a, b, t) => a + (b - a) * t
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t) }
+const times = (p, q) => [p[3] * q[0] + p[0] * q[3] + p[1] * q[2] - p[2] * q[1], p[3] * q[1] - p[0] * q[2] + p[1] * q[3] + p[2] * q[0], p[3] * q[2] + p[0] * q[1] - p[1] * q[0] + p[2] * q[3], p[3] * q[3] - p[0] * q[0] - p[1] * q[1] - p[2] * q[2]] // 四元數
+const SIDES = [-1, 1, -G, G], AROUND = [...SIDES, -G - 1, -G + 1, G - 1, G + 1]
+const inner = (i) => { const x = i % G; return x > 0 && x < G - 1 && i >= G && i < G * (G - 1) }
+
+export class Chrome {
   constructor(canvas = document.createElement('canvas')) {
-    this.canvas = canvas
-    const gl = this.gl = canvas.getContext('webgl2', { premultipliedAlpha: true, alpha: true, antialias: false, preserveDrawingBuffer: true })
-    if (!gl) throw new Error('This browser has no WebGL2')
-    gl.getExtension('EXT_color_buffer_float'); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-    const shader = (type, s) => { const x = gl.createShader(type); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x }
-    const program = (frag) => { const p = gl.createProgram(); gl.attachShader(p, shader(gl.VERTEX_SHADER, VERT)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, frag)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return { p, loc: {} } }
-    this.prog = Object.fromEntries(Object.entries({ PAINT, TENSOR, SMOOTH, INK, CEL, MAIN }).map(([k, s]) => [k, program(s)]))
-    gl.bindVertexArray(gl.createVertexArray())
-    this.tex = {}; this.state = { look: 'silver', backdrop: 'none', dip: 1, cover: 0.4, growth: 0.6, seed: 1, from: 90, web: 0.03, line: 2.4, wobble: 5, edge: 0.35 }
+    this.canvas = canvas; const gl = this.gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false, powerPreference: 'high-performance' })
+    if (!gl || !(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))) throw new Error('This browser has no WebGL2')
+    this.fine = !!gl.getExtension('OES_texture_float_linear'); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    // 五支程式同時編譯，不用一支等一支
+    const make = (type, s) => { const x = gl.createShader(type); gl.shaderSource(x, s); gl.compileShader(x); return x }
+    this.prog = Object.fromEntries(Object.entries({ BAKE, ENV, MAIN, COPY, PROPS }).map(([k, s]) => { const p = gl.createProgram(), f = make(gl.FRAGMENT_SHADER, s); gl.attachShader(p, make(gl.VERTEX_SHADER, VERT)); gl.attachShader(p, f); gl.linkProgram(p); return [k, { p, f, loc: {} }] }))
+    this.later = gl.getExtension('KHR_parallel_shader_compile')
+    gl.bindVertexArray(gl.createVertexArray()); this.fbo = gl.createFramebuffer()
+    this.vol = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, this.vol); gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA16F, ...VOX)
+    for (const k of ['MIN_FILTER', 'MAG_FILTER']) gl.texParameteri(gl.TEXTURE_3D, gl[`TEXTURE_${k}`], gl.LINEAR)
+    for (const k of ['S', 'T', 'R']) gl.texParameteri(gl.TEXTURE_3D, gl[`TEXTURE_WRAP_${k}`], gl.CLAMP_TO_EDGE)
+    this.env = gl.createTexture(); gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.env); gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 10, gl.RGBA16F, 512, 512)
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
   }
-  texture(name, w, h, data, { float = false, linear = true } = {}) {
-    const gl = this.gl; if (this.tex[name]) gl.deleteTexture(this.tex[name].t)
-    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t)
-    if (data instanceof HTMLCanvasElement) { gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, data) }
-    else gl.texImage2D(gl.TEXTURE_2D, 0, float === 32 ? gl.RGBA32F : float ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, float ? gl.FLOAT : gl.UNSIGNED_BYTE, data ?? null)
-    for (const k of ['MIN', 'MAG']) gl.texParameteri(gl.TEXTURE_2D, gl[`TEXTURE_${k}_FILTER`], linear ? gl.LINEAR : gl.NEAREST)
-    for (const k of ['S', 'T']) gl.texParameteri(gl.TEXTURE_2D, gl[`TEXTURE_WRAP_${k}`], gl.CLAMP_TO_EDGE)
-    return (this.tex[name] = { t, w, h })
+  /** 等著色器編譯好。先等再用，網頁才不會卡住。白模那支最慢，主角可以先出場 */
+  async compiled(names = Object.keys(this.prog)) {
+    const gl = this.gl, all = names.map((k) => this.prog[k])
+    if (this.later) while (!gl.isContextLost() && all.some(({ p }) => !gl.getProgramParameter(p, this.later.COMPLETION_STATUS_KHR))) await new Promise((r) => setTimeout(r, 12))
+    for (const { p, f } of all) if (!gl.isContextLost() && !gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(f) || gl.getProgramInfoLog(p))
+    for (const k of names) this.prog[k].ready = true
   }
-  draw(name, uniforms, target) {
-    const gl = this.gl, prog = this.prog[name]; gl.useProgram(prog.p); let unit = 0
-    for (const [k, v] of Object.entries({ ...uniforms, flip: target ? 0 : 1 })) {
-      const l = prog.loc[k] ??= gl.getUniformLocation(prog.p, k)
-      if (v?.t) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, v.t); gl.uniform1i(l, unit++) } else if (k === 'back' || k === 'view') gl.uniform1i(l, v)
-      else if (k === 'stars') gl.uniform4fv(l, v); else if (Array.isArray(v)) gl[`uniform${v.length}f`](l, ...v); else gl.uniform1f(l, v)
+  use(name, uniforms) {
+    const gl = this.gl, { p, loc } = this.prog[name]; let unit = 0; gl.useProgram(p)
+    for (const [k, v] of Object.entries(uniforms)) {
+      const l = loc[k] ??= gl.getUniformLocation(p, k); if (!l) continue
+      if (v?.tex) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(v.kind, v.tex); gl.uniform1i(l, unit++) } else if (v?.int !== undefined) gl.uniform1i(l, v.int)
+      else if (v?.m3) gl.uniformMatrix3fv(l, false, v.m3); else if (v?.v4) gl.uniform4fv(l, v.v4); else if (Array.isArray(v)) gl[`uniform${v.length}f`](l, ...v); else gl.uniform1f(l, v)
     }
-    this.fbo ??= gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, target ? this.fbo : null)
-    if (target) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.t, 0)
-    gl.viewport(0, 0, target?.w ?? this.canvas.width, target?.h ?? this.canvas.height); gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
-  /** photo：畫布，mask：同尺寸的畫布（alpha 是東西） */
-  load(photo, mask, { ratio = 1, fill = 0.56 } = {}) {
-    ratio = clamp(ratio, 0.5, 2); const w = Math.round(ratio >= 1 ? GRID * ratio : GRID), h = Math.round(ratio >= 1 ? GRID : GRID / ratio)
+  texture(name, w, h, kind, data, { mip = false, nearest = false } = {}) {
+    const gl = this.gl, old = this[name]; if (old) gl.deleteTexture(old.tex)
+    const tex = gl.createTexture(), [inside, type] = { f32: [gl.RGBA32F, gl.FLOAT], f16: [gl.RGBA16F, gl.FLOAT], u8: [gl.RGBA8, gl.UNSIGNED_BYTE] }[kind]; gl.bindTexture(gl.TEXTURE_2D, tex)
+    if (data instanceof HTMLCanvasElement) { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, inside, gl.RGBA, type, data); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false) } else gl.texImage2D(gl.TEXTURE_2D, 0, inside, w, h, 0, gl.RGBA, type, data)
+    if (mip) gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, nearest ? gl.NEAREST : mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, nearest ? gl.NEAREST : gl.LINEAR)
+    for (const k of ['S', 'T']) gl.texParameteri(gl.TEXTURE_2D, gl[`TEXTURE_WRAP_${k}`], gl.CLAMP_TO_EDGE)
+    return (this[name] = { tex, kind: gl.TEXTURE_2D, w, h })
+  }
+  draw() { this.gl.drawArrays(this.gl.TRIANGLES, 0, 3) }
+
+  // ───────── 平面 → 立體
+  /** photo、mask 是同一個畫面的畫布，mask 的 alpha 是東西。puff 鼓多高，round 把細的筆畫磨圓；不給就看東西粗細決定 */
+  load(photo, mask, { fill, puff, round } = {}) {
     const md = ctxOf(mask).getImageData(0, 0, mask.width, mask.height).data; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1
     for (let y = 0, i = 3; y < mask.height; y++) for (let x = 0; x < mask.width; x++, i += 4) if (md[i] > 127) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) }
-    if (x1 < 0) throw new Error('Nothing to dip: the mask is empty')
-    const s = Math.min(w * fill / (x1 - x0 + 1), h * fill / (y1 - y0 + 1)), ox = w / 2 - (x0 + x1 + 1) / 2 * s, oy = h / 2 - (y0 + y1 + 1) / 2 * s
-    const place = (src, k) => { const c = canvasOf(w * k, h * k), g = ctxOf(c); g.imageSmoothingQuality = 'high'; g.drawImage(src, ox * k, oy * k, mask.width * s * k, mask.height * s * k); return c }
-    this.place = { w, h, ox, oy, dw: mask.width * s, dh: mask.height * s }; this.grid = [w, h]; this.frame = [ox / w, oy / h, (ox + mask.width * s) / w, (oy + mask.height * s) / h].map((v) => clamp(v))
-    const m = ctxOf(place(mask, 1)).getImageData(0, 0, w, h).data; this.mask = new Float32Array(w * h); for (let i = 0; i < this.mask.length; i++) this.mask[i] = m[i * 4 + 3] / 255
-    this.paint(place(photo, 1.5)); this.shape(); return this
+    if (x1 < 0) throw new Error('Nothing to work with: the mask is empty')
+    const un = 2 * S / G, long = Math.max(x1 - x0, y1 - y0) + 1
+    // 東西有多細：從中間到邊緣有多遠，和整個東西比
+    const slim = (() => { const k = 160 / long, w = Math.ceil((x1 - x0 + 1) * k) + 4, h = Math.ceil((y1 - y0 + 1) * k) + 4, c = canvasOf(w, h), g = ctxOf(c); g.drawImage(mask, 2 - x0 * k, 2 - y0 * k, mask.width * k, mask.height * k); const d = g.getImageData(0, 0, w, h).data, s = distance(Float32Array.from({ length: w * h }, (_, i) => d[i * 4 + 3] / 255), w, h).filter((v) => v > 0).sort(); return (s[s.length * 0.85 | 0] ?? 0) / 80 })()
+    this.slim = slim; fill ??= slim < 0.16 ? 0.78 : 0.62; puff ??= mix(0.07, 0.22, smooth(0.09, 0.22, slim)); round ??= slim < 0.16 ? 1 : 0
+    const k = 2 * fill / long / un, ox = G / 2 - (x0 + x1 + 1) / 2 * k, oy = G / 2 - (y0 + y1 + 1) / 2 * k
+    this.place = { x: ox / G, y: oy / G, w: mask.width * k / G, h: mask.height * k / G }; this.half = [(x1 - x0) * k * un / 2, (y1 - y0) * k * un / 2]
+    const place = (src, m) => { const c = canvasOf(G * m, G * m), g = ctxOf(c); g.imageSmoothingQuality = 'high'; g.drawImage(src, ox * m, oy * m, mask.width * k * m, mask.height * k * m); return c }
+    const d = ctxOf(place(mask, 1)).getImageData(0, 0, G, G).data; let a = Float32Array.from({ length: G * G }, (_, i) => d[i * 4 + 3] / 255)
+    if (round) { const t = blur(distance(a, G, G).map((v) => clamp(v / (round * 2) + 0.5)), G, G, round, 3); a = t.map((v) => clamp((v - 0.46) * round * 2 + 0.5)) }
+    const sd = this.sd = distance(a, G, G), U = this.#mound(sd, puff); this.high = U.map((v) => Math.sqrt(Math.max(0, v)))
+    this.#pack('body', sd, U); const r = slim < 0.16 ? 2 : 4; this.#pack('skin', blur(sd, G, G, r, 3), blur(U, G, G, r, 3))
+    this.#colour(photo, mask, place); return this
   }
-  /** 照片 → 賽璐珞 */
-  paint(photo) {
-    const w = photo.width, h = photo.height, px = [1 / w, 1 / h], d = ctxOf(photo).getImageData(0, 0, w, h).data, hist = new Uint32Array(256); let n = 0
-    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) if (this.mask[Math.min(this.grid[1] - 1, (y / 1.5) | 0) * this.grid[0] + Math.min(this.grid[0] - 1, (x / 1.5) | 0)] > 0.5) { hist[(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0]++; n++ }
-    const pct = (q) => { let s = 0; for (let i = 0; i < 256; i++) { s += hist[i]; if (s >= n * q) return i / 255 } return 1 }
-    // 透明的地方先鋪上東西的平均色，免得邊緣畫出一圈假的線
-    const base = canvasOf(w, h), g = ctxOf(base); g.fillStyle = '#b8b8c0'; g.fillRect(0, 0, w, h); g.drawImage(photo, 0, 0)
-    const src = this.texture('photo', w, h, photo), full = this.texture('base', w, h, base), t = (k, f) => this.texture(k, w, h, null, { float: f })
-    const a = t('p1'), b = t('p2'), k = t('k1', true), k2 = t('k2', true), ink = t('ink'), cel = this.texture('cel', w * 2, h * 2, null) // 分階在兩倍大的地方做，色塊的邊才銳利
-    this.draw('PAINT', { src: full, px, rad: 6 }, a); this.draw('PAINT', { src: a, px, rad: 5 }, b)
-    this.draw('TENSOR', { src: b, px }, k); this.draw('SMOOTH', { src: k, px }, k2); this.draw('INK', { src: b, flow: k2, px, wide: 1.25 }, ink)
-    this.draw('CEL', { src: b, ink, px, lo: pct(0.02), hi: pct(0.97) }, cel); return src
-  }
-  /** 遮罩 → 金屬的立體形狀 */
-  shape() {
-    const [w, h] = this.grid, { metal, sd: raw, tips, round } = grow(this.mask, w, h, this.state), dM = blur(distance(metal, w, h), w, h, 1, 1), sd = blur(raw, w, h, 1, 1), solid = dM.map((d) => clamp(d + 0.5))
-    const u = blur(extend(inflate(solid, w, h, dM), solid, dM, w, h), w, h, 1, 2)
-    const slope = blur(dM, w, h, 1, 2), f = new Float32Array(w * h * 4), b = new Float32Array(w * h * 4), K = UNIT * UNIT
-    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
-      const l = u[i - (x > 0)], r = u[i + (x < w - 1)], t = u[y ? i - w : i], d = u[y < h - 1 ? i + w : i]
-      f[i * 4] = u[i] / K; f[i * 4 + 1] = (r - l) / 2 / UNIT; f[i * 4 + 2] = (d - t) / 2 / UNIT; f[i * 4 + 3] = dM[i] / UNIT; b[i * 4] = sd[i] / UNIT; b[i * 4 + 1] = round?.[i] ? 0 : 1
-      b[i * 4 + 2] = (slope[i + (x < w - 1)] - slope[i - (x > 0)]) / 2; b[i * 4 + 3] = (slope[y < h - 1 ? i + w : i] - slope[y ? i - w : i]) / 2
+  /** 平面距離 → 高度的平方。輪廓外面順著斜率延伸成負的，立體的邊緣才會平滑 */
+  #mound(sd, puff) {
+    const un = 2 * S / G, u = inflate(sd.map((v) => clamp(v + 0.5)), G, G, sd), U = new Float32Array(G * G), slope = new Float32Array(G * G), rim = [], out = []
+    for (let i = 0; i < U.length; i++) {
+      if (sd[i] > 0) { const q = puff * Math.tanh(Math.sqrt(Math.max(0, u[i])) * un * 0.9 / puff); U[i] = q * q; if (sd[i] > 0.8 && sd[i] < 3.2) slope[i] = Math.max(0.03, U[i] / (sd[i] * un)); else if (sd[i] <= 0.8 && inner(i)) rim.push(i) } else if (sd[i] > -34 && inner(i)) out.push(i)
     }
-    this.texture('field', w, h, f, { float: true }); this.texture('body', w, h, b, { float: true })
-    const rnd = random(this.state.seed + 77); this.stars = new Float32Array(32)
-    tips.sort((a, b) => b[2] - a[2]).slice(0, 3).forEach(([x, y, l], i) => this.stars.set([x, y, clamp(l * 0.16, 14, 44), rnd() * 6.28], i * 4)); this.metal = metal; this.tips = tips
+    const from = (i) => { let v = 0, n = 0; for (const s of AROUND) if (slope[i + s] > 0 && sd[i + s] > sd[i]) { v += slope[i + s]; n++ } return n ? v / n : 0 }, high = (a, b) => sd[b] - sd[a]
+    for (const i of rim.sort(high)) slope[i] = from(i) || 0.02
+    for (const i of out.sort(high)) slope[i] = from(i) || 0.03
+    for (let k = 0; k < 10; k++) { const t = Float32Array.from(slope); for (const i of out) { let v = t[i] * 2, n = 2; for (const s of SIDES) if (t[i + s] > 0) { v += t[i + s]; n++ } slope[i] = v / n } }
+    for (let i = 0; i < U.length; i++) if (sd[i] <= 0) U[i] = (sd[i] > -34 ? slope[i] || 0.03 : 0.1) * sd[i] * un
+    for (let k = 0; k < 6; k++) { const t = Float32Array.from(U); for (let i = G + 1; i < U.length - G - 1; i++) U[i] = (t[i] * 4 + 2 * (t[i - 1] + t[i + 1] + t[i - G] + t[i + G]) + t[i - G - 1] + t[i - G + 1] + t[i + G - 1] + t[i + G + 1]) / 16 }
+    return U
   }
-  lut(look) {
-    if (this.lutName === look) return
-    const { stops } = LOOKS[look], N = 1024, d = new Float32Array(N * 4); let s = [0, 0, 0]
-    for (let i = 0; i < N; i++) { const t = i / (N - 1); let k = stops.findLastIndex((p) => p[0] <= t); k = Math.min(k, stops.length - 2); const [a, ca] = stops[k], [b, cb] = stops[k + 1], q = b > a ? (t - a) / (b - a) : 1, A = rgb(ca), B = rgb(cb); s = s.map((v, j) => v + (A[j] + (B[j] - A[j]) * q) / (N - 1)); d.set([...s, 1], i * 4) }
-    this.texture('lut', N, 1, d, { float: 32, linear: false }); this.lutName = look
+  #pack(name, sd, U) {
+    const un = 2 * S / G, f = new Float32Array(G * G * 4)
+    for (let i = 0; i < U.length; i++) { const j = ((G - 1 - ((i / G) | 0)) * G + i % G) * 4; f[j] = sd[i] * un; f[j + 1] = U[i]; f[j + 2] = inner(i) ? Math.hypot(U[i + 1] - U[i - 1], U[i + G] - U[i - G]) / (2 * un) : 0.1 }
+    this.texture(name, G, G, this.fine ? 'f32' : 'f16', f)
   }
-  render(time = 0, { live = true, view = 0 } = {}) {
-    const s = this.state, L = LOOKS[s.look] ?? LOOKS.silver, { field, body, photo, cel } = this.tex; this.lut(LOOKS[s.look] ? s.look : 'silver')
-    const gl = this.gl; gl.clearColor(0, 0, 0, 0)
-    this.draw('MAIN', { field, body, photo, cel, lut: this.tex.lut, grid: this.grid, res: [this.canvas.width, this.canvas.height], time, dip: s.dip, fringe: L.fringe, tint: L.tint, wob: s.wobble, lineW: s.line, edge: s.edge, ink: rgb(L.ink), back: Math.max(0, BACKDROPS.indexOf(s.backdrop)), stars: this.stars, frame: this.frame, live: +live, view })
+  /** 照片的顏色往輪廓外面補，背景色才不會滲進來 */
+  #colour(photo, mask, place) {
+    const m = 2, W = G * m, big = place(photo, m), g = ctxOf(big), im = g.getImageData(0, 0, W, W), D = im.data, P = ctxOf(place(mask, m)).getImageData(0, 0, W, W).data, levels = [{ w: W, c: new Float32Array(W * W * 4) }]
+    for (let i = 0, c = levels[0].c; i < W * W; i++) { const q = this.sd[((i / W) >> 1) * G + ((i % W) >> 1)] > 2.5 ? P[i * 4 + 3] / 255 : 0; for (let e = 0; e < 3; e++) c[i * 4 + e] = D[i * 4 + e] * q; c[i * 4 + 3] = q }
+    while (levels.at(-1).w > 4) { const p = levels.at(-1), w = p.w >> 1, c = new Float32Array(w * w * 4), r = p.w * 4; for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) for (let e = 0; e < 4; e++) { const j = y * 2 * r + x * 8 + e; c[(y * w + x) * 4 + e] = (p.c[j] + p.c[j + 4] + p.c[j + r] + p.c[j + r + 4]) / 4 } levels.push({ w, c }) }
+    for (let l = levels.length - 2; l >= 0; l--) { const p = levels[l + 1], q = levels[l]; for (let y = 0; y < q.w; y++) for (let x = 0; x < q.w; x++) { const i = (y * q.w + x) * 4, j = (Math.min(p.w - 1, y >> 1) * p.w + Math.min(p.w - 1, x >> 1)) * 4, w = q.c[i + 3], t = p.c[j + 3]; if (w < 1 && t > 0) { for (let e = 0; e < 3; e++) q.c[i + e] += p.c[j + e] / t * (1 - w); q.c[i + 3] = 1 } } }
+    for (let i = 0, c = levels[0].c; i < W * W; i++) { for (let e = 0; e < 3; e++) D[i * 4 + e] = c[i * 4 + e]; D[i * 4 + 3] = 255 } g.putImageData(im, 0, 0); this.texture('photo', W, W, 'u8', big, { mip: true })
+  }
+
+  // ───────── 長出金屬
+  #at(a, x, y) { return a[(clamp((0.5 - y / S * 0.5) * G, 0, G - 1) | 0) * G + (clamp((x / S * 0.5 + 0.5) * G, 0, G - 1) | 0)] }
+  /** cover 0..1 包住多少，from 從哪邊包上來（度，90 是下面），growth 0..1 甩出去多遠，ribbon 有沒有繞著東西走的那一筆，seed 換一種長法 */
+  shape({ seed = 1, cover = 0.35, growth = 0.6, from = 90, ribbon = true } = {}) {
+    // 東西有多厚：細的東西配細的枝
+    const { gl, sd, high } = this, deep = []; for (let i = 0; i < G * G; i += 3) if (sd[i] > 0) deep.push(high[i]); deep.sort((a, b) => a - b)
+    const fat = this.fat = clamp((deep[deep.length * 0.7 | 0] ?? 0.1) / 0.15, 0.3, 1), low = smooth(0.15, 0.5, this.half[1]), R = random(seed * 7919 + 13), rr = (a, b) => a + (b - a) * R(), segs = []; let id = 0
+    const add = (pts, b0, b1) => { const n = pts.length - 1; for (let i = 0; i < n; i++) segs.push([...pts[i], ...pts[i + 1], id, mix(b0, b1, i / n), mix(b0, b1, (i + 1) / n), 0]); id++ }
+    const ring = contours(sd, G, G).flat().map(([x, y]) => [(x / G * 2 - 1) * S, (1 - y / G * 2) * S]), N = ring.length
+    const outward = (x, y) => { const e = 0.02, gx = this.#at(sd, x + e, y) - this.#at(sd, x - e, y), gy = this.#at(sd, x, y + e) - this.#at(sd, x, y - e), l = Math.hypot(gx, gy) || 1; return [-gx / l, -gy / l] }
+    const [ex, ey] = this.half.map((v) => Math.max(v, 0.02)), ang = from * Math.PI / 180, dir = [Math.cos(ang), -Math.sin(ang)], sense = R() < 0.5 ? 1 : -1, tips = [], thin = 0.0125
+    /** 一條枝走過的地方：越甩越彎，快到邊界就轉回來 */
+    const trail = ([x, y], d, L, curl) => { const n = 26, ds = L / n, out = []; let a = Math.atan2(d[1], d[0]); for (let i = 0; i <= n; i++) { const t = i / n; out.push([x, y, a]); a += curl * (0.35 + 2.6 * t * t) * ds / 0.42; if (Math.max(Math.abs(x), Math.abs(y)) > 1.05) a += curl * 0.16; x += Math.cos(a) * ds; y += Math.sin(a) * ds } return out }
+    const blocks = (way) => way.reduce((n, [x, y], i) => n + (i > 7 && this.#at(sd, x, y) > -5) + (Math.max(Math.abs(x), Math.abs(y)) > 1.2), 0) // 擋到東西幾格
+    const whip = (p, d, L, r0, { curl = 1, z = 0, vz = 0, bulb = 0, b0 = 0.2, depth = 0 }) => {
+      let zz = z; const pts = trail(p, d, L, curl).map(([x, y], i, { length }) => { const t = i / (length - 1), q = [x, y, zz, Math.max(thin, r0 * ((1 - t) ** 1.25 * 0.86 + Math.exp(-(((t - 0.42) / 0.2) ** 2)) * 0.3) + bulb * Math.exp(-(((t - 0.97) / 0.055) ** 2)))]; zz += vz * Math.cos(t * 3.1) * L / (length - 1); return q })
+      add(pts, b0, b0 + 0.75); tips.push([...pts.at(-1), Math.atan2(pts.at(-1)[1] - pts.at(-2)[1], pts.at(-1)[0] - pts.at(-2)[0])])
+      for (let c = 0; c < depth; c++) { const i = 5 + ((R() * 9) | 0), q = pts[i], w = Math.atan2(pts[i + 1][1] - q[1], pts[i + 1][0] - q[0]) - curl * rr(0.35, 0.75); whip([q[0], q[1]], [Math.cos(w), Math.sin(w)], L * rr(0.28, 0.6), q[3] * rr(0.6, 0.9), { curl: curl * rr(0.9, 1.9) * (R() < 0.75 ? 1 : -1), z: q[2], vz: vz * rr(-1, 1), b0: b0 + 0.3 }) }
+    }
+    const many = growth > 0 ? Math.round(3 + growth * 6) : 0, off = R(), last = []
+    for (let k = 0; k < many && N; k++) {
+      let best = null
+      for (let c = 0; c < 26; c++) { const i = ((off + (k + R() * 0.9) / many) * N) % N | 0, [x, y] = ring[i], [nx, ny] = outward(x, y); let s = Math.hypot(x / ex, y / ey) * 0.9 + 0.5 * (x * dir[0] + y * dir[1]) + 0.3 * R(); for (const q of last) s -= Math.max(0, 0.4 - Math.hypot(q[0] - x, q[1] - y)) * 5; if (!best || s > best.s) best = { s, x, y, nx, ny } }
+      const { x, y, nx, ny } = best, big = [1, 0.68, 0.45][k % 3], root = [x - nx * 0.05 * fat, y - ny * 0.05 * fat]; last.push([x, y]); let way = null
+      for (let c = 0; c < 7 && !(way?.cost === 0); c++) { const side = c % 2 ? -sense : sense, d = [nx - ny * side * rr(0.2, 0.75), ny + nx * side * rr(0.2, 0.75)], L = (0.42 + 0.62 * growth) * big * rr(0.85, 1.15) * mix(0.55, 1, low) * 0.92 ** c, curl = side * rr(0.7, 1.25) * (R() < 0.8 ? 1 : -1), cost = blocks(trail(root, d, L, curl)); if (!way || cost < way.cost) way = { cost, d, L, curl } }
+      if (way.cost > 5) continue // 怎麼甩都會擋到東西，就不長
+      whip(root, way.d, way.L, (0.062 + 0.045 * growth) * (0.55 + 0.45 * big) * fat ** 0.7, { curl: way.curl, z: rr(-0.03, 0.05) * fat, vz: rr(-0.5, 0.6), bulb: R() < 0.35 ? 0.018 : 0, b0: rr(0.1, 0.3), depth: big > 0.9 ? (R() * 2.6) | 0 : big > 0.6 ? (R() * 1.6) | 0 : 0 })
+    }
+    // 繞著東西走的一筆：前面壓過去，後面藏起來，粗細像書法
+    if (ribbon) {
+      const pts = [], A = Math.min(1.02, ex + 0.2), t0 = rr(2.5, 2.9), t1 = t0 + rr(4.6, 5.4) * sense, tilt = rr(0.25, 0.5) * (R() < 0.5 ? 1 : -1), y0 = dir[1] * ey * rr(0.2, 0.45), ph = rr(0, 6), n = 92
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, w = mix(t0, t1, t), x = A * (1 + 0.24 * Math.abs(t - 0.5)) * Math.cos(w), y = y0 + tilt * x + ey * 0.22 * Math.sin(w * 2 + ph) + 0.09 * Math.sin(w * 3 + ph)
+        const r = Math.max(thin, (0.022 + 0.062 * Math.abs(Math.sin(w * 1.5 + ph)) ** 1.3) * (0.7 + 0.5 * growth) * fat ** 0.7 * Math.min(1, Math.min(t, 1 - t) / 0.16) ** 0.8), h = this.#at(high, x, y), z = 0.46 * 0.8 * Math.sin(w); pts.push([x, y, z > 0 ? Math.max(z, h + r * 0.7 + 0.01) : Math.min(z, -h - r * 0.6), r])
+      }
+      for (let s = 0; s < 6; s++) for (let i = 1; i < pts.length - 1; i++) pts[i][2] = (pts[i - 1][2] + 2 * pts[i][2] + pts[i + 1][2]) / 4
+      add(pts, 0.28, 1); tips.push([...pts[0], 0], [...pts.at(-1), 0])
+    }
+    // 甩出去的水滴，離其他金屬太近的不要
+    const body = segs.length, crowd = (x, y, z, r) => { for (let i = 0; i < body; i++) if (Math.hypot(segs[i][0] - x, segs[i][1] - y, segs[i][2] - z) < segs[i][3] + r + 0.045) return true; return this.#at(sd, x, y) * 2 * S / G > -r - 0.05 }
+    for (const [x, y, z, , a] of tips) if (R() < 0.6) { let px = x, py = y, w = a; for (let k = 0, m = 1 + (R() * 1.8 | 0); k < m; k++) { w += rr(-0.5, 0.5); const g = rr(0.1, 0.16), r = rr(0.018, 0.042) * (1 - k * 0.3); px += Math.cos(w) * g; py += Math.sin(w) * g; if (Math.max(Math.abs(px), Math.abs(py)) < 1.24 && !crowd(px, py, z, r)) add([[px, py, z, r], [px + Math.cos(w) * r * 0.7, py + Math.sin(w) * r * 0.7, z, r * 0.86]], 0.9, 0.95) } }
+    const n = this.count = Math.max(1, segs.length), s = new Float32Array(n * 12).fill(9); segs.forEach((q, i) => { s.set(q.slice(0, 4), i * 4); s.set(q.slice(4, 8), (n + i) * 4); s.set([q[8], q[9], q[10], 0], (2 * n + i) * 4) }); if (!segs.length) for (const i of [3, 7]) s[i] = 0
+    this.texture('segs', n, 3, 'f32', s, { nearest: true })
+    // 包住多少：沿著 from 的方向，從底部往上算
+    const downs = []; for (let y = 0; y < G; y += 4) for (let x = 0; x < G; x += 4) if (sd[y * G + x] > 0) downs.push((x / G * 2 - 1) * S * dir[0] + (1 - y / G * 2) * S * dir[1])
+    const level = cover <= 0 ? 9 : cover >= 1 ? -9 : downs.sort((a, b) => b - a)[Math.floor(clamp(cover) * (downs.length - 1))]
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, VOX[0], VOX[1]); gl.disable(gl.BLEND)
+    for (let z = 0; z < VOX[2]; z++) {
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.vol, 0, z); const at = (z + 0.5) / VOX[2] * 2 - 1
+      if (!z) this.use('BAKE', { segs: this.segs, count: { int: n }, level, thick: 0.004 + 0.018 * fat ** 1.5, calm: fat > 0.55 ? 1 : 0, seed: seed % 17, dir, box: BOX, size: [VOX[0], VOX[1]], z: at }); else gl.uniform1f(this.prog.BAKE.loc.z, at)
+      this.draw()
+    }
+    return this
+  }
+
+  // ───────── 攝影棚和畫面
+  look(look = 'iris', backdrop = 'white') {
+    const gl = this.gl, L = this.metal = LOOKS[look] ?? LOOKS.iris, back = { white: [0.98, 0.98, 0.985], black: [0.006, 0.006, 0.008], sky: [0.62, 0.62, 0.86] }[backdrop] ?? [0.95, 0.95, 0.96]; this.backdrop = backdrop
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, 512, 512); gl.disable(gl.BLEND)
+    for (let f = 0; f < 6; f++) { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, this.env, 0); this.use('ENV', { face: { int: f }, size: 512, dark: +(backdrop === 'black'), g0: L.gels[0], g1: L.gels[1], g2: L.gels[2], back }); this.draw() }
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.env); gl.generateMipmap(gl.TEXTURE_CUBE_MAP); return this
+  }
+  /** 白模和游標的位置：繞在外圈，大小前後都不一樣 */
+  #around(seed, view, asp, time, yaw) {
+    const R = random(seed * 31 + 5), pp = [], pq = [], px = [], kinds = [0, 3, 1, 2, 4, 5].map((k) => [R(), k]).sort((a, b) => a[0] - b[0]).map((q) => q[1]), hx = view * asp, hy = view, k = Math.min(hx, hy), wide = this.half[0] / hx > 0.58 // 東西很寬的時候，白模讓到上下兩排
+    const [slots, size] = wide && asp > 1.25 ? [[[-0.8, 0.76], [0.82, 0.72], [-0.84, -0.76], [0.78, -0.8], [-0.22, 0.86], [0.16, -0.9]], 0.23] : asp > 1.25 ? [[[-0.7, 0.54], [0.71, 0.52], [-0.71, -0.4], [0.7, -0.47], [-0.31, 0.76], [0.27, -0.78]], 0.31] : asp < 0.8 ? [[[-0.5, 0.74], [0.56, 0.62], [-0.56, -0.6], [0.5, -0.76], [0.08, 0.93], [-0.1, -0.93]], 0.27] : [[[-0.74, 0.72], [0.76, 0.69], [-0.76, -0.69], [0.74, -0.74], [0, 0.9], [0.09, -0.92]], 0.2]
+    for (let i = 0; i < 6; i++) {
+      const s = k * size * (0.8 + R() * 0.5) * (i > 3 ? 0.7 : 1), z = i % 2 ? -0.5 : 0.25, [x, y] = slots[i]
+      pp.push(x * hx + (R() - 0.5) * 0.14 * k + z * yaw * 0.3, y * hy + (R() - 0.5) * 0.12 * k + Math.sin(time + i * 2) * 0.02 * k, z, kinds[i] + s / 2)
+      const a = (R() - 0.5) * 1.5 + 0.22 * Math.sin(time + i * 1.7) - yaw * 0.5, b = (R() - 0.5) * 1.3 + 0.4, c = (R() - 0.5) * 1.2
+      pq.push(...times([Math.sin(b / 2), 0, 0, Math.cos(b / 2)], times([0, Math.sin(a / 2), 0, Math.cos(a / 2)], [0, 0, Math.sin(c / 2), Math.cos(c / 2)])))
+    }
+    for (const [x, y] of wide && asp > 1.25 ? [[0.3, 0.74], [-0.46, -0.72], [-0.52, 0.66], [0.5, -0.66]] : asp > 1.25 ? [[-0.5, 0.42], [0.38, 0.78], [-0.36, -0.76], [0.52, 0.02]] : asp < 0.8 ? [[-0.72, 0.42], [0.62, -0.46], [0.74, 0.86], [-0.7, -0.84]] : [[-0.5, 0.86], [0.9, 0.28], [-0.86, -0.3], [0.42, -0.84]]) px.push((x + (R() - 0.5) * 0.08) * hx, (y + (R() - 0.5) * 0.08) * hy, k * (0.15 + R() * 0.07), (R() - 0.5) * 1.4)
+    return { 'pp[0]': { v4: pp }, 'pq[0]': { v4: pq }, 'px[0]': { v4: px } }
+  }
+  /** 畫面要拉多近，東西才會剛好占 share 那麼大 */
+  zoom(share, asp) { const [x, y] = this.half; return Math.max(x / (asp * share), y / share, (y + 0.36) / Math.max(1, asp), 0.55) }
+  #uniforms({ yaw = 0, pitch = 0, time = 0, grow = 2, clay = 0, bump = 0.35, wob = 0.004, share = 0.52, view, props = 0, cursors = 0, seed = 1, off = [0, 0], matte = false, flat } = {}) {
+    const gl = this.gl, { width: w, height: h } = this.canvas, asp = w / h, cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(pitch), sx = Math.sin(pitch); view ??= this.zoom(share, asp)
+    return {
+      body: this.body, skin: this.skin, photo: this.photo, vol: { tex: this.vol, kind: gl.TEXTURE_3D }, env: { tex: this.env, kind: gl.TEXTURE_CUBE_MAP }, box: BOX, vox: VOX, res: [w, h], half_: view, off, rot: { m3: [cy, 0, -sy, sy * sx, cx, cy * sx, sy * cx, -sx, cy * cx] },
+      tint: this.metal.tint, film: this.metal.film, split: this.metal.split, back: { white: [1, 1, 1], black: [0, 0, 0], sky: [1, 1, 1] }[this.backdrop] ?? [-1, 0, 0], sky: { int: +(this.backdrop === 'sky') }, matte: { int: +matte },
+      neck: 0.022 + 0.053 * this.fat ** 1.3, fine: 0.006 + 0.010 * this.fat, level: flat ?? mix(0.62, 1, smooth(0.3, 0.7, this.fat)), bump: bump * smooth(0.45, 0.85, this.fat), time, grow, clay, wob, props: { int: this.prog.PROPS.ready ? props : 0 }, cursors: { int: cursors }, ...this.#around(seed, view, asp, time, yaw),
+    }
+  }
+  /** 畫到跟畫布一樣大的貼圖上 */
+  #onto(name) {
+    const gl = this.gl, { width: w, height: h } = this.canvas; if (this[name]?.w !== w || this[name]?.h !== h) this.texture(name, w, h, 'f16', null, { nearest: true })
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this[name].tex, 0); gl.viewport(0, 0, w, h)
+  }
+  #begin() { const gl = this.gl; this.#onto('sum'); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT) }
+  /** 先畫白模，主角再跟它比前後 */
+  #others(u) { if (!u.props.int) return u; this.gl.disable(this.gl.BLEND); this.#onto('around'); this.use('PROPS', u); this.draw(); return { ...u, around: this.around } }
+  #add(u, i, samples) {
+    const gl = this.gl; u = this.#others({ ...u, jit: [((i + 0.5) * 0.7548776662) % 1 - 0.5, ((i + 0.5) * 0.5698402910) % 1 - 0.5] })
+    this.#onto('sum'); gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE); gl.blendColor(0, 0, 0, 1 / samples); this.use('MAIN', u); this.draw()
+  }
+  #end() { const gl = this.gl; gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height); this.use('COPY', { acc: this.sum }); this.draw() }
+  /** 畫一格。samples 越多邊緣越細 */
+  render({ samples = 1, ...o } = {}) {
+    const gl = this.gl, u = this.#uniforms(o)
+    if (samples === 1) { const v = this.#others({ ...u, jit: [0, 0] }); gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height); this.use('MAIN', v); return this.draw() }
+    this.#begin(); for (let i = 0; i < samples; i++) this.#add(u, i, samples); this.#end()
+  }
+  /** 存檔用：切成小塊慢慢畫，慢的顯示卡也不會當掉 */
+  async develop({ samples = 16, ...o } = {}) {
+    if (o.props) await this.compiled(['PROPS'])
+    const gl = this.gl, u = this.#uniforms(o), { width: w, height: h } = this.canvas, T = 512, px = new Uint8Array(4); this.#begin(); gl.enable(gl.SCISSOR_TEST)
+    try {
+      for (let i = 0; i < samples; i++) for (let y = 0; y < h; y += T) for (let x = 0; x < w; x += T) {
+        gl.scissor(x, y, T, T); this.#add(u, i, samples)
+        if (x + T >= w) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(4)); await pause() }
+      }
+    } finally { gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND) }
+    if (gl.isContextLost()) throw new Error('The graphics card stopped'); this.#end(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
   }
 }
+/** 讓瀏覽器喘口氣。setTimeout 在背景分頁會變慢，用訊息比較準 */
+const pause = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r() }; c.port2.postMessage(0) })
 
+// ───────────────────────── 文字和檔案
+/** 中日韓的字筆畫多，細一點、尖一點才看得清楚 */
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/
 /** 文字也可以丟進去 */
-export function textMask(text, font = '900 300px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif') {
-  const m = ctxOf(canvasOf(1, 1)); m.font = font; const lines = text.split('\n'), size = +font.match(/(\d+)px/)[1], w = Math.max(...lines.map((l) => m.measureText(l).width)) + 40, c = canvasOf(w, size * 1.12 * lines.length + 60), g = ctxOf(c)
-  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#c9cde0'; lines.forEach((l, i) => g.fillText(l, c.width / 2, 30 + size * 1.12 * (i + 0.5))); return c
+export function textMask(text, font = `${CJK.test(text) ? 700 : 900} 300px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif`) {
+  const m = ctxOf(canvasOf(1, 1)); m.font = font; const lines = text.split('\n'), size = +font.match(/(\d+)px/)[1], w = Math.max(...lines.map((l) => m.measureText(l).width)) + size, c = canvasOf(w, size * 1.12 * lines.length + size * 0.6), g = ctxOf(c)
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#c9cde0'; lines.forEach((l, i) => g.fillText(l, c.width / 2, size * 0.3 + size * 1.12 * (i + 0.5))); return c
+}
+const bytes = (...parts) => { const b = parts.flat(9).map((p) => (p instanceof Uint8Array ? p : typeof p === 'string' ? Uint8Array.from(p, (c) => c.charCodeAt(0)) : Uint8Array.of(p))), out = new Uint8Array(b.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of b) { out.set(p, at); at += p.length } return out }
+const le = (v, n) => Uint8Array.from({ length: n }, (_, i) => v / 256 ** i), be = (v, n) => le(v, n).reverse()
+
+/** 一格一格的 WebP → 會動的 WebP，可以透明。frames 是 canvas.toBlob 出來的 WebP */
+export function animate(frames, { width, height, fps }) {
+  const chunk = (id, ...d) => { const b = bytes(...d); return bytes(id, le(b.length, 4), b, b.length % 2 ? 0 : []) }
+  const pics = frames.map((f) => { const keep = [], v = new DataView(f.buffer, f.byteOffset, f.length); for (let i = 12; i + 8 <= f.length;) { const n = v.getUint32(i + 4, true), id = String.fromCharCode(...f.subarray(i, i + 4)), end = i + 8 + n + n % 2; if (['ALPH', 'VP8 ', 'VP8L'].includes(id)) keep.push(f.subarray(i, end)); i = end } return bytes(...keep) })
+  const body = bytes('WEBP', chunk('VP8X', 0x12, 0, 0, 0, le(width - 1, 3), le(height - 1, 3)), chunk('ANIM', 0, 0, 0, 0, 0, 0), ...pics.map((p, i) => chunk('ANMF', le(0, 6), le(width - 1, 3), le(height - 1, 3), le(Math.round((i + 1) * 1000 / fps) - Math.round(i * 1000 / fps), 3), 3, p)))
+  return new Blob([bytes('RIFF', le(body.length, 4), body)], { type: 'image/webp' })
+}
+/** 編碼好的畫面 → WebM */
+function webm(list, { width, height, fps }) {
+  const el = (id, ...d) => { const b = bytes(...d); return bytes(be(id, id > 0xffffff ? 4 : id > 0xffff ? 3 : id > 0xff ? 2 : 1), 0x01, be(b.length, 7), b) }, ms = (i) => Math.round(i * 1000 / fps), f64 = (v) => new Uint8Array(new Float64Array([v]).buffer).reverse(), groups = []
+  list.forEach((c, i) => { if (c.key || !groups.length) groups.push([]); groups.at(-1).push([i, c]) })
+  return new Blob([el(0x1A45DFA3, el(0x4286, 1), el(0x42F7, 1), el(0x42F2, 4), el(0x42F3, 8), el(0x4282, 'webm'), el(0x4287, 4), el(0x4285, 2)), el(0x18538067,
+    el(0x1549A966, el(0x2AD7B1, be(1e6, 4)), el(0x4489, f64(ms(list.length))), el(0x4D80, 'liquid-metal'), el(0x5741, 'liquid-metal')),
+    el(0x1654AE6B, el(0xAE, el(0xD7, 1), el(0x73C5, 1), el(0x83, 1), el(0x86, 'V_VP9'), el(0x23E383, be(Math.round(1e9 / fps), 4)), el(0xE0, el(0xB0, be(width, 2)), el(0xBA, be(height, 2))))),
+    ...groups.map((q) => el(0x1F43B675, el(0xE7, be(ms(q[0][0]), 4)), ...q.map(([i, c]) => el(0xA3, 0x81, be(ms(i) - ms(q[0][0]), 2), c.key ? 0x80 : 0, c.data)))))], { type: 'video/webm' })
+}
+/** 編碼好的畫面 → MP4 */
+function mp4(list, { width, height, fps }, config) {
+  const box = (id, ...d) => { const b = bytes(...d); return bytes(be(b.length + 8, 4), id, b) }, u32 = (...v) => v.map((n) => be(n, 4)), u16 = (...v) => v.map((n) => be(n, 2)), n = list.length, unit = u32(65536, 0, 0, 0, 65536, 0, 0, 0, 0x40000000), cs = config.colorSpace ?? {}
+  const colr = box('colr', 'nclx', u16(1, { 'iec61966-2-1': 13 }[cs.transfer] ?? 1, { bt709: 1, smpte170m: 6, bt470bg: 5 }[cs.matrix] ?? 1), cs.fullRange ? 0x80 : 0), avcC = box('avcC', new Uint8Array(config.description))
+  const head = box('ftyp', 'isom', u32(512), 'isomiso2avc1mp41'), size = list.reduce((s, c) => s + c.data.length, 0)
+  const moov = (at) => box('moov', box('mvhd', u32(0, 0, 0, fps, n, 65536), u16(256, 0), u32(0, 0), unit, u32(0, 0, 0, 0, 0, 0, 2)),
+    box('trak', box('tkhd', u32(3, 0, 0, 1, 0, n, 0, 0), u16(0, 0, 0, 0), unit, u32(width * 65536, height * 65536)),
+      box('mdia', box('mdhd', u32(0, 0, 0, fps, n), u16(0x55c4, 0)), box('hdlr', u32(0, 0), 'vide', u32(0, 0, 0), 'video\0'),
+        box('minf', box('vmhd', u32(1, 0, 0)), box('dinf', box('dref', u32(0, 1), box('url ', u32(1)))),
+          box('stbl', box('stsd', u32(0, 1), box('avc1', u32(0), u16(0, 1), u32(0, 0, 0, 0), u16(width, height), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), avcC, colr)),
+            box('stts', u32(0, 1, n, 1)), box('stss', u32(0, list.filter((c) => c.key).length, ...list.flatMap((c, i) => (c.key ? [i + 1] : [])))), box('stsc', u32(0, 1, 1, n, 1)), box('stsz', u32(0, 0, n, ...list.map((c) => c.data.length))), box('stco', u32(0, 1, at)))))))
+  return new Blob([head, moov(head.length + moov(0).length + 8), be(size + 8, 4), bytes('mdat'), ...list.map((c) => c.data)], { type: 'video/mp4' })
+}
+/** 一格一格畫、一格一格存，電腦慢也不會掉格。draw(i) 把第 i 格畫到 canvas 上 */
+async function film(canvas, { count, fps, type, bits, draw }) {
+  if (!globalThis.VideoEncoder) throw new Error('This browser cannot save video')
+  const { width, height } = canvas, size = { width, height, bitrate: bits, framerate: fps }, tries = [['video/mp4', { codec: 'avc1.640033', avc: { format: 'avc' }, ...size }], ['video/webm', { codec: 'vp09.00.51.08', ...size }]].filter(([t]) => !type || t === type); let pick
+  for (const [t, c] of tries) if (!pick && (await VideoEncoder.isConfigSupported(c).catch(() => null))?.supported) pick = [t, c]
+  if (!pick) throw new Error(`This browser cannot encode ${type ?? 'video'}`)
+  const list = []; let config, broke; const enc = new VideoEncoder({ output: (c, m) => { config ??= m?.decoderConfig; const data = new Uint8Array(c.byteLength); c.copyTo(data); list.push({ data, key: c.type === 'key' }) }, error: (e) => { broke = e } }); enc.configure(pick[1])
+  for (let i = 0; i < count && !broke; i++) { await draw(i); const f = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) }); enc.encode(f, { keyFrame: i % fps === 0 }); f.close(); while (enc.encodeQueueSize > 4 && !broke) await pause() }
+  if (!broke) await enc.flush(); if (broke) throw broke; enc.close(); return pick[0] === 'video/mp4' ? mp4(list, { width, height, fps }, config) : webm(list, { width, height, fps })
 }
 
 // ───────────────────────── <liquid-metal>
-const loadImage = async (src) => { if (globalThis.location?.protocol === 'file:' && !/^(data|blob):/.test(src)) throw new Error('A page opened from disk cannot read image files. Embed the photo as a data: URL or use a local server'); const i = new Image(); if (!/^(data|blob):/.test(src)) i.crossOrigin = 'anonymous'; i.src = src; await i.decode(); const k = Math.min(1, 2400 / Math.max(i.naturalWidth, i.naturalHeight)), c = canvasOf(i.naturalWidth * k, i.naturalHeight * k); ctxOf(c).drawImage(i, 0, 0, c.width, c.height); return c }
+const loadImage = async (src) => { if (globalThis.location?.protocol === 'file:' && !/^(data|blob):/.test(src)) throw new Error('A page opened from disk cannot read image files. Embed the photo as a data: URL or use a local server'); const i = new Image(); if (!/^(data|blob):/.test(src)) i.crossOrigin = 'anonymous'; i.src = src; await i.decode(); const k = Math.min(1, 1800 / Math.max(i.naturalWidth, i.naturalHeight)), c = canvasOf(i.naturalWidth * k, i.naturalHeight * k); ctxOf(c).drawImage(i, 0, 0, c.width, c.height); return c }
 const Base = globalThis.HTMLElement ?? class {}
-const NUM = { cover: 0.4, growth: 0.6, seed: 1, from: 90, dip: 1, line: 2.4 }
+const NUM = { cover: 0.35, growth: 0.6, seed: 1, from: 90, yaw: 0, pitch: 0, props: 6, cursors: 3, fill: NaN, puff: NaN, shiftx: 0, shifty: 0 }
+const SHAPE = ['cover', 'growth', 'seed', 'from', 'ribbon'], OPEN = ['src', 'text', 'font', 'outline', 'keep', 'drop']
+const LADDER = [[4, 1], [3, 1], [2, 1], [1, 1], [1, 0.8], [1, 0.64], [1, 0.5], [1, 0.4]] // 畫不動就往後退：先少取樣，再縮小
+/** 循環裡的第 q 段（0..1），金屬長到哪裡：長出來、停一下、流回去 */
+const BARE = -0.35, tide = (q) => BARE + smooth(0.02, 0.42, q) * (1 - smooth(0.8, 0.98, q)) * (1.2 - BARE)
 
 /**
- * <liquid-metal src="duck.jpg" look="iris" backdrop="black" cover="0.4" play="once"></liquid-metal>
- * 事件：ready（detail 有 kind、sure、share）、error
+ * <liquid-metal src="duck.jpg" look="iris" cover="0.35" play="once" drag label="橡皮鴨"></liquid-metal>
+ * 事件：ready（detail 有 kind、sure、share）、shape、error
  */
 export class LiquidMetal extends Base {
-  static observedAttributes = ['src', 'text', 'look', 'backdrop', 'cover', 'growth', 'seed', 'from', 'dip', 'line', 'outline', 'keep', 'drop', 'fill', 'label', 'drag']
-  #time = 0; #last = 0; #raf = 0; #seen = false; #job = 0; #start = null; #image = null; #mask = null; #hints = { keep: [], drop: [] }
+  static observedAttributes = [...OPEN, ...SHAPE, 'look', 'backdrop', 'object', 'props', 'cursors', 'turn', 'yaw', 'pitch', 'fill', 'puff', 'shiftx', 'shifty', 'play', 'drag', 'label']
+  #clock = 0; #last = 0; #raf = 0; #seen = false; #job = 0; #start = null; #photo = null; #mask = null; #hints = { keep: [], drop: [] }; #busy = 0; #step = 2; #pace = 16; #calm = 0; #turned = [0, 0]; #speed = [0, 0]; #held = false; #left = 0; #rest = 0
   constructor() {
     super(); const root = this.attachShadow({ mode: 'open' })
-    root.innerHTML = '<style>:host{display:block;aspect-ratio:1;position:relative;contain:layout paint}canvas{display:block;width:100%;height:100%}</style><canvas></canvas>'
-    this.canvas = root.querySelector('canvas'); this.setAttributeOnce = (k, v) => this.hasAttribute(k) || this.setAttribute(k, v)
+    root.innerHTML = '<style>:host{display:block;aspect-ratio:1;position:relative;contain:layout paint}:host([drag]){cursor:grab;touch-action:pan-y}:host([drag]:active){cursor:grabbing}canvas{display:block;width:100%;height:100%}</style><canvas></canvas>'
+    this.canvas = root.querySelector('canvas')
   }
   get still() { return matchMedia('(prefers-reduced-motion: reduce)').matches }
   #num(k) { const v = parseFloat(this.getAttribute(k)); return Number.isFinite(v) ? v : NUM[k] }
+  get #text() { return this.getAttribute('text')?.replaceAll('\\n', '\n') || null }
   connectedCallback() {
-    this.setAttributeOnce('role', 'img'); this.#grab()
-    try { this.metal ??= new Metal(this.canvas) } catch (e) { this.failed = e; this.#plain(); this.dispatchEvent(new CustomEvent('error', { detail: e })); return }
-    this.io = new IntersectionObserver(([e]) => { this.#seen = e.isIntersecting; if (this.#seen) this.#tick() }, { rootMargin: '80px' }); this.io.observe(this)
-    this.ro = new ResizeObserver(() => { clearTimeout(this.wait); this.wait = setTimeout(() => this.#resize(), this.ready ? 160 : 0) }); this.ro.observe(this)
+    if (!this.hasAttribute('role')) this.setAttribute('role', 'img'); this.#grab()
+    if (!this.chrome) {
+      try { this.chrome = new Chrome(this.canvas) } catch (e) { return this.#fail(e) }
+      this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.ready = false; cancelAnimationFrame(this.#raf); this.#raf = 0 })
+      this.canvas.addEventListener('webglcontextrestored', () => { this.chrome = new Chrome(this.canvas); this.#compile(); this.#open() })
+      this.#compile()
+    }
+    this.io = new IntersectionObserver(([e]) => { this.#seen = e.isIntersecting; if (this.#seen) this.#wake() }, { rootMargin: '80px' }); this.io.observe(this)
+    this.ro = new ResizeObserver(() => { clearTimeout(this.wait); this.wait = setTimeout(() => this.#resize(), this.ready ? 120 : 0) }); this.ro.observe(this)
   }
+  #compiled = null
+  #compile() { this.#compiled = this.chrome.compiled(['BAKE', 'ENV', 'MAIN', 'COPY']); this.#compiled.then(() => this.chrome.compiled()).then(() => { this.#rest = 0; this.#wake() }).catch(() => {}) }
+  disconnectedCallback() { this.io?.disconnect(); this.ro?.disconnect(); cancelAnimationFrame(this.#raf); this.#raf = 0; this.#seen = false }
   /** 做不出來的時候放原本的照片或文字 */
-  #plain() {
-    this.plain?.remove()
-    const src = this.getAttribute('src'), text = this.getAttribute('text'), el = document.createElement(text ? 'b' : 'img')
-    if (text) el.textContent = text; else el.src = src ?? ''
-    el.alt = ''; el.style.cssText = 'position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;width:fit-content;height:fit-content;font-size:3em'; el.onerror = () => el.remove(); this.plain = el; this.shadowRoot.append(el)
-    this.setAttribute('aria-label', this.getAttribute('label') ?? text ?? '')
+  #fail(e) {
+    this.failed = e; if (!this.ready) {
+      this.plain?.remove(); const src = this.getAttribute('src'), text = this.#text, el = this.plain = document.createElement(text ? 'b' : 'img'); if (text) el.textContent = text; else { el.src = src ?? ''; el.alt = '' }
+      el.style.cssText = 'position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;width:fit-content;height:fit-content;font-size:3em'; el.onerror = () => el.remove(); this.shadowRoot.append(el); this.#name()
+    }
+    this.dispatchEvent(new CustomEvent('error', { detail: e }))
   }
-  /** drag 屬性：在圖上左右拖，直接移動照片和二次元的分界 */
+  #name() { this.setAttribute('aria-label', this.getAttribute('label') ?? this.#text ?? '') }
+  /** drag 屬性：按住轉，放開會再滑一下。鍵盤用方向鍵 */
   #grab() {
-    if (this.grabbed || !this.hasAttribute('drag')) return
-    this.grabbed = true; this.style.touchAction = 'pan-y'; this.style.cursor = 'ew-resize'; let on = false
-    const move = (e) => { const r = this.getBoundingClientRect(); this.dip = this.dipAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height) }
-    this.addEventListener('pointerdown', (e) => { if (!this.hasAttribute('drag')) return; on = true; this.setPointerCapture(e.pointerId); move(e) })
-    this.addEventListener('pointermove', (e) => on && move(e)); for (const k of ['pointerup', 'pointercancel']) this.addEventListener(k, () => { on = false })
+    if (!this.hasAttribute('drag')) return
+    if (!this.hasAttribute('tabindex')) this.tabIndex = 0
+    if (this.grabbed) return
+    this.grabbed = true; let at = null; const turn = (dx, dy) => { this.#turned = [this.#turned[0] + dx, clamp(this.#turned[1] + dy, -1.1, 1.1)]; this.#left = performance.now(); this.#rest = 0; this.#wake() }
+    this.addEventListener('pointerdown', (e) => { if (!this.hasAttribute('drag') || e.button) return; at = [e.clientX, e.clientY]; this.#held = true; this.#speed = [0, 0]; this.setPointerCapture(e.pointerId) })
+    this.addEventListener('pointermove', (e) => { if (!at) return; const k = 4.2 / Math.max(300, this.clientWidth), d = [(e.clientX - at[0]) * k, (e.clientY - at[1]) * k]; at = [e.clientX, e.clientY]; this.#speed = d; turn(...d) })
+    for (const k of ['pointerup', 'pointercancel']) this.addEventListener(k, () => { at = null; this.#held = false; this.#wake() })
+    this.addEventListener('keydown', (e) => { const d = { ArrowLeft: [-0.16, 0], ArrowRight: [0.16, 0], ArrowUp: [0, -0.12], ArrowDown: [0, 0.12] }[e.key]; if (d && this.hasAttribute('drag')) { e.preventDefault(); turn(...d) } })
   }
-  disconnectedCallback() { this.io?.disconnect(); this.ro?.disconnect(); cancelAnimationFrame(this.#raf); this.#raf = 0 }
   attributeChangedCallback(k, a, b) {
-    if (a === b || !this.metal) return
-    if (['src', 'text', 'outline', 'keep', 'drop'].includes(k)) { if (k === 'src' || k === 'text') this.#hints = { keep: [], drop: [] }; this.#open() } else if (k === 'drag') this.#grab(); else if (k === 'fill') this.#place()
-    else { const s = this.#sync(); if (this.ready && (k === 'cover' || k === 'growth' || k === 'seed' || k === 'from') && s) { clearTimeout(this.again); this.again = setTimeout(() => { this.metal.shape(); this.#paint(); this.dispatchEvent(new Event('shape')) }, 30) } else this.#paint() }
+    if (a === b || !this.chrome) return
+    if (k === 'drag') return this.#grab(); if (k === 'label') return this.#name(); if (k === 'play') return
+    if (OPEN.includes(k)) { if (k === 'src' || k === 'text') this.#hints = { keep: [], drop: [] }; clearTimeout(this.soon); this.soon = setTimeout(() => this.#open()); return } // 一次改好幾個屬性，只重做一次
+    if (!this.ready) return
+    if (k === 'puff') return this.#place()
+    if (SHAPE.includes(k)) this.dirty = true; else if (k === 'look' || k === 'backdrop') this.relit = true
+    this.#wake()
   }
-  #sync() {
-    const s = this.metal.state, text = !!this.getAttribute('text')
-    for (const k in NUM) if (k !== 'dip' || this.#start === null) s[k] = this.#num(k)
-    s.look = this.getAttribute('look') ?? 'silver'; s.backdrop = this.getAttribute('backdrop') ?? 'none'
-    if (text && !this.hasAttribute('cover')) s.cover = 1
-    Object.assign(s, text ? { web: 0.006, thorns: 0, edgeWidth: 0.01 } : { web: 0.03, thorns: 1, edgeWidth: 0.026 }); return true
+  /** 現在的設定 */
+  get #settings() {
+    const text = !!this.#text, n = (k) => this.#num(k), clear = this.#backdrop === 'none', fill = n('fill'), scene = (k) => (clear && !this.hasAttribute(k) ? 0 : clamp(Math.round(n(k)), 0, k === 'props' ? 6 : 4))
+    return { share: clamp(Number.isFinite(fill) ? fill : text ? 0.7 : 0.54, 0.05, 1), clay: this.getAttribute('object') === 'clay' ? 1 : 0, props: scene('props'), cursors: scene('cursors'), seed: n('seed'), off: [n('shiftx') * 2, n('shifty') * 2] }
   }
+  get #backdrop() { const b = this.getAttribute('backdrop'); return BACKDROPS.includes(b) ? b : 'white' }
+  #form() { const text = !!this.#text, n = (k) => this.#num(k); return { cover: text && !this.hasAttribute('cover') ? 1 : n('cover'), growth: n('growth'), seed: n('seed'), from: n('from'), ribbon: this.hasAttribute('ribbon') ? this.getAttribute('ribbon') !== 'off' : !text } }
   #resize() {
     const r = this.getBoundingClientRect(); if (!r.width || !r.height) return
-    const k = Math.min(devicePixelRatio || 1, 2, 1700 / Math.max(r.width, r.height)), w = Math.round(r.width * k), h = Math.round(r.height * k), ratio = r.width / r.height
-    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h }
-    if (!this.#image) { if (!this.#job) this.#open() } else if (Math.abs(ratio - this.ratio) > 0.02) this.#place(); else this.#paint()
+    const k = Math.min(devicePixelRatio || 1, 1.5, 2000 / Math.max(r.width, r.height)); this.full = [Math.round(r.width * k), Math.round(r.height * k)]; this.#rest = 0
+    if (!this.#photo) { if (!this.#job) this.#open() } else this.#wake()
   }
   async #open() {
-    const job = ++this.#job, text = this.getAttribute('text'), src = this.getAttribute('src'); if (!text && !src) return
+    const job = ++this.#job, text = this.#text, src = this.getAttribute('src'); if (!text && !src) return
     try {
-      let info
-      if (text) { await document.fonts?.ready; this.#image = this.#mask = textMask(text.replaceAll('\\n', '\n'), this.getAttribute('font') ?? undefined); info = { kind: 'text', sure: 1 } } else {
-        const image = await loadImage(src); if (job !== this.#job) return
-        await new Promise((r) => setTimeout(r)); const list = (k) => JSON.parse(this.getAttribute(k) || '[]'), o = list('outline'), cut = cutout(image, { keep: [...list('keep'), ...this.#hints.keep], drop: [...list('drop'), ...this.#hints.drop], outline: o.length ? o : undefined }); this.#image = image; this.#mask = cut.mask; info = cut
+      let info, photo, mask
+      if (text) { const font = this.getAttribute('font') ?? undefined; if (font) await document.fonts?.load(font, text).catch(() => {}); photo = mask = textMask(text, font); info = { kind: 'text', sure: 1 } } else {
+        photo = await loadImage(src); if (job !== this.#job) return
+        await pause(); const list = (k) => JSON.parse(this.getAttribute(k) || '[]'), o = list('outline'); info = cutout(photo, { keep: [...list('keep'), ...this.#hints.keep], drop: [...list('drop'), ...this.#hints.drop], outline: o.length ? o : undefined }); mask = info.mask
       }
-      if (job !== this.#job) return
-      this.info = info; this.setAttribute('aria-label', this.getAttribute('label') ?? text ?? ''); this.#place(); this.ready = true; this.plain?.remove(); this.plain = null; this.play(); this.dispatchEvent(new CustomEvent('ready', { detail: info }))
-    } catch (e) { if (job !== this.#job) return; if (!this.ready) this.#plain(); this.dispatchEvent(new CustomEvent('error', { detail: e })) }
+      await pause(); await this.#compiled; if (job !== this.#job) return
+      this.#photo = photo; this.#mask = mask; this.info = info; this.failed = null; this.full ??= [600, 600]; this.#place(); this.ready = true; this.plain?.remove(); this.plain = null; this.#name(); this.play(); this.dispatchEvent(new CustomEvent('ready', { detail: info }))
+    } catch (e) { if (job === this.#job) this.#fail(e) }
   }
   #place() {
     if (!this.#mask) return
-    const r = this.getBoundingClientRect(); this.ratio = r.width / r.height || 1; this.#sync(); const f = parseFloat(this.getAttribute('fill'))
-    this.metal.load(this.#image, this.#mask, { ratio: this.ratio, fill: Number.isFinite(f) ? f : this.getAttribute('text') ? 0.66 : 0.56 }); this.#paint(); this.dispatchEvent(new Event('shape'))
+    const puff = this.#num('puff'); this.chrome.load(this.#photo, this.#mask, { ...(this.#text ? { fill: 0.8, ...(CJK.test(this.#text) ? { round: 1.2, puff: 0.07 } : { round: 2.4, puff: 0.11 }) } : {}), ...(Number.isFinite(puff) ? { puff } : {}) }); this.dirty = this.relit = true; this.#wake()
   }
-  /** 從照片流到二次元，跑一次 */
-  play() {
-    const mode = this.getAttribute('play'); if (!mode || mode === 'none' || this.still) { this.#start = null; this.metal.state.dip = this.#num('dip'); return this.#paint() }
-    this.#start = this.#time; this.metal.state.dip = 0; this.#tick()
+  /** 金屬從底部重新長一次 */
+  play() { const mode = this.getAttribute('play'); this.#start = this.still || !['once', 'loop'].includes(mode) ? null : this.#clock; this.#rest = 0; this.#wake() }
+  /** 某個時間點的姿勢。q 是循環走到哪（0..1），影片和網頁共用，所以影片首尾一定接得起來 */
+  #pose(q) {
+    const mode = this.still ? 'none' : this.getAttribute('turn') ?? 'sway', a = q * Math.PI * 2, r = Math.PI / 180
+    return { yaw: this.#num('yaw') * r + this.#turned[0] + (mode === 'spin' ? a : mode === 'sway' ? 0.42 * Math.sin(a) : 0), pitch: this.#num('pitch') * r + this.#turned[1] + (mode === 'sway' ? 0.1 * Math.sin(a * 2 + 0.6) : 0), time: a }
   }
-  /** 直接指定流到哪裡，會停掉自動播放 */
-  set dip(v) { this.#start = null; this.metal.state.dip = clamp(v); this.#paint() }
-  get dip() { return this.metal?.state.dip ?? 1 }
-  /** 畫布上某一點（0..1）對應的 dip */
-  dipAt(x, y) { return clamp((x * 0.94 + (y - 0.5) * 0.28 + 0.25) / 1.5) }
-  /** 去背不準時：在那個位置刷一下。x、y、r 是畫布上的 0..1 */
-  hint(kind, x, y, r = 0.03) {
-    const f = this.metal.place; if (!f) return
-    const p = [(x * f.w - f.ox) / f.dw, (y * f.h - f.oy) / f.dh, r * Math.max(f.w, f.h) / Math.max(f.dw, f.dh)], H = this.#hints, other = kind === 'drop' ? 'keep' : 'drop'
-    H[other] = H[other].filter((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) > p[2]) // 後塗的蓋掉先塗的
-    H[kind === 'drop' ? 'drop' : 'keep'].push(p)
+  get #grow() {
+    if (this.#start === null) return 2
+    const t = this.#clock - this.#start; if (this.getAttribute('play') === 'loop') return tide(t / 6 % 1)
+    if (t > 2.8) { this.#start = null; return 2 } return BARE + smooth(0, 1, t / 2.8) * (1.2 - BARE)
   }
+  #renew() { const c = this.chrome; if (this.dirty) { c.shape(this.#form()); this.dirty = false; this.dispatchEvent(new Event('shape')) } if (this.relit) { c.look(this.getAttribute('look') ?? 'iris', this.#backdrop); this.relit = false } }
+  #size(k) { const [w, h] = this.full.map((v) => Math.max(1, Math.round(v * k))); if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h } }
+  #paint(samples, k) { this.#renew(); this.#size(k); this.chrome.render({ ...this.#settings, ...this.#pose(this.#clock / 8 % 1), grow: this.#grow, samples }) }
+  #wake() {
+    if (this.#raf || this.#busy || !this.#seen || !this.ready || !this.full) return
+    this.#last = 0; this.#rest = 0; this.#raf = requestAnimationFrame((t) => this.#tick(t))
+  }
+  #tick(now) {
+    this.#raf = 0; if (!this.#seen || !this.isConnected || this.#busy || !this.ready) return
+    const dt = this.#last ? now - this.#last : 16; this.#last = now
+    const moves = !this.still && ((this.getAttribute('turn') ?? 'sway') !== 'none' || this.#start !== null) // 沒有在動就不用一直畫
+    if (moves) this.#clock += Math.min(0.05, dt / 1000)
+    if (!this.#held) { this.#speed = this.#speed.map((v) => v * 0.94); if (Math.hypot(...this.#speed) > 0.0006 && !this.still) { this.#turned = [this.#turned[0] + this.#speed[0], clamp(this.#turned[1] + this.#speed[1], -1.1, 1.1)]; this.#rest = 0 } }
+    // 東西是從一張照片鼓起來的，側面沒有東西可看：放開之後慢慢轉回最近的正面（或背面）
+    if (!this.#held && !this.still && now - this.#left > 1400) { const [a, b] = this.#turned, f = Math.round(a / Math.PI) * Math.PI, k = Math.min(1, dt / 1000 * 1.1); if (Math.abs(a - f) + Math.abs(b) > 0.002) { this.#turned = [a + (f - a) * k, b - b * k]; this.#rest = 0 } }
+    // 量一格要多久，決定畫多細
+    if (dt < 400) { this.#pace += (dt - this.#pace) * 0.12; if (++this.#calm > 14 && this.#pace > 27 && this.#step < LADDER.length - 1) { this.#step++; this.#calm = 0; this.#pace = 20 } else if (this.#calm > 120 && this.#pace < 18.5 && this.#step > 1) { this.#step--; this.#calm = -240 } }
+    const idle = !moves && !this.#held && ++this.#rest > 3; this.#paint(...(idle ? [8, 1] : LADDER[this.#step]))
+    if (!idle) this.#raf = requestAnimationFrame((t) => this.#tick(t))
+  }
+
+  // ───────── 存檔
+  /** 借畫布來存檔，存完還原 */
+  async #lend(w, h, clear, work) {
+    if (!this.ready) throw new Error('Not ready yet'); while (this.#busy) await new Promise((r) => setTimeout(r, 50))
+    this.#busy = 1; cancelAnimationFrame(this.#raf); this.#raf = 0; const c = this.canvas; this.#renew(); if (clear) this.chrome.look(this.getAttribute('look') ?? 'iris', 'none')
+    try { c.width = w; c.height = h; const s = this.#settings; return await work({ ...s, off: [0, 0], ...(clear ? { props: 0, cursors: 0 } : {}) }) } finally { if (clear) this.relit = true; this.#busy = 0; this.#size(1); this.#paint(2, 1); this.#wake() }
+  }
+  #frame(size, ratio) { ratio ??= this.full[0] / this.full[1]; return ratio >= 1 ? [size, Math.round(size / ratio)] : [Math.round(size * ratio), size] }
+  /** 圖片。size 是長邊，ratio 是寬除以高，transparent 只留東西和金屬 */
+  png({ size = 2048, ratio, transparent = false, samples = 16, type = 'image/png' } = {}) {
+    return this.#lend(...this.#frame(size, ratio), transparent, async (s) => { await this.chrome.develop({ ...s, ...this.#pose(this.#clock / 8 % 1), samples }); return new Promise((ok, no) => this.canvas.toBlob((b) => (b ? ok(b) : no(new Error('The picture is too large'))), type, 0.93)) })
+  }
+  #loop(count, samples, flow, s, done) { return async (i) => { await this.chrome.develop({ ...s, ...this.#pose(i / count), grow: flow ? tide(i / count) : 2, samples }); done?.((i + 1) / count) } }
+  /** 首尾相接的影片，短邊大約 1080。flow：金屬長出來再流回去。type 不給就先試 MP4 */
+  video({ seconds = 4, size, ratio, fps = 30, type, bits = 16e6, samples = 8, flow = this.getAttribute('play') === 'loop', progress } = {}) {
+    ratio ??= this.full[0] / this.full[1]; const [w, h] = this.#frame(size ?? (ratio > 1.2 || ratio < 0.84 ? 1920 : 1080), ratio).map((v) => Math.round(v / 2) * 2), count = Math.round(seconds * fps)
+    return this.#lend(w, h, false, (s) => film(this.canvas, { count, fps, type, bits, draw: this.#loop(count, samples, flow, s, progress) }))
+  }
+  /** 首尾相接的動態 WebP。README、貼圖用，可以透明 */
+  webp({ seconds = 4, size = 640, ratio, fps = 20, transparent = false, quality = 0.82, samples = 8, flow = this.getAttribute('play') === 'loop', progress } = {}) {
+    const [w, h] = this.#frame(size, ratio), count = Math.round(seconds * fps)
+    return this.#lend(w, h, transparent, async (s) => { const draw = this.#loop(count, samples, flow, s, progress), all = []; for (let i = 0; i < count; i++) { await draw(i); const b = await new Promise((r) => this.canvas.toBlob(r, 'image/webp', quality)); if (b?.type !== 'image/webp') throw new Error('This browser cannot save WebP'); all.push(new Uint8Array(await b.arrayBuffer())) } return animate(all, { width: w, height: h, fps }) })
+  }
+  /** 步驟圖：cut 剪下來，clay 鼓起來的白模，metal 還沒反光的金屬，full 完成 */
+  async snapshot(step = 'full', { size = 620, ratio = 1 } = {}) {
+    const [w, h] = this.#frame(size, ratio), c = canvasOf(w, h), g = ctxOf(c), m = this.#mask
+    if (step === 'cut') { const p = this.chrome.place, v = this.chrome.zoom(this.#settings.share, ratio), k = h / (2 * v) * 2 * S, x = w / 2 - k / 2, y = h / 2 - k / 2; g.imageSmoothingQuality = 'high'; g.drawImage(m, x + p.x * k, y + p.y * k, p.w * k, p.h * k); g.globalCompositeOperation = 'source-in'; g.drawImage(this.#photo, x + p.x * k, y + p.y * k, p.w * k, p.h * k); return c }
+    await this.#lend(w, h, true, async (s) => { await this.chrome.develop({ ...s, yaw: -0.32, pitch: 0.12, time: 0, samples: 8, ...{ clay: { clay: 1, grow: -3 }, metal: { clay: 1, matte: true } }[step] }); g.drawImage(this.canvas, 0, 0) }); return c
+  }
+  /** 去背不準時：在照片的那個位置刷一下。x、y、r 是照片上的 0..1 */
+  hint(kind, x, y, r = 0.03) { const H = this.#hints, other = kind === 'drop' ? 'keep' : 'drop'; H[other] = H[other].filter((q) => Math.hypot(q[0] - x, q[1] - y) > r); H[kind === 'drop' ? 'drop' : 'keep'].push([x, y, r]) } // 後塗的蓋掉先塗的
   recut() { return this.#open() }
-  /** 步驟圖：1 剪下來 2 金屬的形狀 3 上色描線 4 原本的照片 */
-  snapshot(view = 0) { const c = canvasOf(this.canvas.width, this.canvas.height); const d = this.metal.state.dip; this.metal.state.dip = 1; this.metal.render(this.#time, { live: false, view }); ctxOf(c).drawImage(this.canvas, 0, 0); this.metal.state.dip = d; this.#paint(); return c }
-  #paint() { if (this.metal?.tex.field) this.metal.render(this.#time, { live: !this.still }) }
-  #tick() {
-    if (this.#raf || !this.#seen || !this.metal?.tex.field) return
-    if (this.still) return this.#paint()
-    this.#last = performance.now(); const step = (now) => {
-      this.#raf = 0; if (!this.#seen || !this.isConnected) return
-      this.#time += Math.min(0.05, (now - this.#last) / 1000); this.#last = now
-      if (this.#start !== null) { const t = (this.#time - this.#start - 0.5) / 2.8, e = clamp(t); this.metal.state.dip = this.#num('dip') * (e * e * (3 - 2 * e)); if (t >= 1) { if (this.getAttribute('play') === 'loop' && t > 2.4) this.#start = this.#time; else if (this.getAttribute('play') !== 'loop') this.#start = null } }
-      this.#paint(); this.#raf = requestAnimationFrame(step)
-    }; this.#raf = requestAnimationFrame(step)
-  }
-  /** 輸出 PNG。size 是長邊，transparent 去掉背景 */
-  async png({ size = 2048, transparent = false } = {}) {
-    const { canvas: c, metal: m } = this, { width, height } = c, k = size / Math.max(width, height), b = m.state.backdrop, d = m.state.dip
-    c.width = Math.round(width * k); c.height = Math.round(height * k); if (transparent) { m.state.backdrop = 'none'; m.state.dip = 1 }
-    m.render(this.#time, { live: false }); const blob = await new Promise((r) => c.toBlob(r, 'image/png'))
-    Object.assign(m.state, { backdrop: b, dip: d }); c.width = width; c.height = height; this.#paint(); return blob
-  }
-  /** 錄一段會循環的 WebM */
-  async video({ seconds = 4, size = 1080, bits = 12e6 } = {}) {
-    const { canvas: c, metal: m } = this, { width, height } = c, k = size / Math.max(width, height), on = this.#seen; this.#seen = false; cancelAnimationFrame(this.#raf); this.#raf = 0
-    c.width = Math.round(width * k / 2) * 2; c.height = Math.round(height * k / 2) * 2; const t0 = this.#time, dip = m.state.dip
-    const type = ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t)), parts = []
-    // 第一次錄影編碼器還沒醒，會拿到空的檔案，再錄一次就好
-    for (let go = 0; go < 3 && !parts.length; go++) {
-      const rec = new MediaRecorder(c.captureStream(60), { mimeType: type, videoBitsPerSecond: bits }); rec.ondataavailable = (e) => e.data.size && parts.push(e.data); m.render(t0, {}); rec.start(200); const s = performance.now()
-    await new Promise((done) => { const f = () => { const q = (performance.now() - s) / 1000 / seconds; if (q >= 1) return done(); m.render(t0 + (0.5 - 0.5 * Math.cos(q * 6.2832)) * seconds * 0.5, {}); requestAnimationFrame(f) }; f() })
-    await new Promise((r) => { rec.onstop = r; rec.stop() }) }
-    m.state.dip = dip; c.width = width; c.height = height; this.#seen = on; this.#paint(); this.#tick(); return new Blob(parts, { type })
-  }
+  /** 照片和剪下來的遮罩，畫塗抹介面用 */
+  get source() { return { photo: this.#photo, mask: this.#mask } }
 }
 if (globalThis.customElements && !customElements.get('liquid-metal')) customElements.define('liquid-metal', LiquidMetal)

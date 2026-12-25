@@ -8,59 +8,73 @@ One file, no dependencies. `liquid-metal.global.js` is for a plain `<script defe
 | --- | --- | --- |
 | `src` | Image URL, `data:` or `blob:` URL. Other sites must send CORS headers | |
 | `text` | Letters instead of a photo, `\n` for a new line | |
-| `font` | CSS font for `text`, for example `900 300px Georgia`. Load web fonts first | heavy system font |
-| `look` | `silver` `iris` `sky` `copper` `gold` | `silver` |
-| `backdrop` | `none` `black` `white` `sky` `burst` `tone` | `none` |
-| `cover` | 0 to 1, how deep it is dipped | 0.4, text 1 |
-| `growth` | 0 to 1, spike size | 0.6 |
+| `font` | CSS font for `text`, size in px, for example `400 300px "Reggae One"`. A web font must be declared on the page | heavy system font |
+| `look` | `iris` `silver` `sky` `copper` `gold` | `iris` |
+| `backdrop` | `white` `black` `sky` `none` | `white` |
+| `object` | `photo`, or `clay` for a white model | `photo` |
+| `cover` | 0 to 1, how much of the object the metal wraps | 0.35, text 1 |
+| `growth` | 0 to 1, how far the branches swing out | 0.6 |
+| `ribbon` | `on` or `off`, the stroke that winds around the object | on, text off |
 | `seed` | Any number | 1 |
 | `from` | Degrees. 90 below, 180 left, 270 above, 0 right | 90 |
-| `dip` | 0 photo, 1 anime | 1 |
-| `fill` | Share of the frame the object takes | 0.56, text 0.66 |
-| `line` | Ink line width | 2.4 |
-| `play` | `once` flows from photo to anime when ready, `loop` repeats | off |
-| `drag` | Drag sideways to move the boundary | off |
+| `props` | 0 to 6 white shapes floating around | 6, with `none` 0 |
+| `cursors` | 0 to 4 pixel cursors | 3, with `none` 0 |
+| `turn` | `sway`, `spin` or `none` | `sway` |
+| `yaw` `pitch` | Starting angle in degrees | 0 |
+| `fill` | Share of the frame the object takes | 0.54, text 0.7 |
+| `puff` | 0.03 to 0.4, how thick the object is | depends on the object |
+| `shiftx` `shifty` | Moves the object, as a share of the frame height. 0.2 is right or up | 0 |
+| `play` | `once` grows the metal when ready, `loop` repeats | off |
+| `drag` | Drag or arrow keys turn the object. It returns to the front by itself | off |
 | `outline` `keep` `drop` | JSON, coordinates 0 to 1 in the photo. Outline: a ring `[[x,y],…]` or several rings. Keep and drop: `[[x,y,radius],…]` | |
 | `label` | Text for screen readers. Always set it for a photo | |
 
-Give the element a size with CSS. It is square unless you set `aspect-ratio`, and works from 1:2 to 2:1.
+Give the element a size with CSS. It is square unless you set `aspect-ratio`, and any shape works, including a full screen: `width:100%; height:100svh; aspect-ratio:auto`. In a wide frame the shapes spread to both sides, so text can sit on the left with `shiftx="0.15"`.
 
 ## Methods and events
 
 ```js
 const el = document.querySelector('liquid-metal')
 el.addEventListener('ready', (e) => e.detail)   // { kind: 'auto' | 'outline' | 'alpha' | 'text', sure, share }
+el.addEventListener('shape', () => {})          // the metal has a new shape
 el.addEventListener('error', (e) => e.detail)   // an Error. The plain photo stays visible
 
-el.dip = 0.5                                    // stops the animation and moves the boundary
-el.play()                                       // runs it again
-await el.png({ size: 2048, transparent: true }) // Blob
-await el.video({ seconds: 4, size: 1080 })      // Blob, WebM or MP4 depending on the browser
+el.play()                                       // grows the metal again
 
-el.hint('keep', x, y, radius)                   // a brush dab, 0 to 1 on the canvas
+// All of these return a Blob. ratio is width divided by height, and defaults to the element's own
+await el.png({ size: 2048, transparent: true })                          // type: 'image/jpeg' or 'image/webp' also work
+await el.video({ seconds: 4, flow: true, progress: (share) => {} })      // MP4, or WebM if the browser cannot make MP4
+await el.webp({ size: 512, ratio: 1, seconds: 3, transparent: true })    // animated WebP
+
+await el.snapshot('clay', { size: 620 })        // canvas: 'cut', 'clay', 'metal' or 'full', always transparent
+
+el.hint('keep', x, y, radius)                   // a brush dab, 0 to 1 in the photo. 'drop' removes
 await el.recut()                                // cut again with all dabs
-el.snapshot(1)                                  // canvas: 1 cutout, 2 metal shape, 3 cel and ink, 4 photo
+el.source                                       // { photo, mask }, two canvases for drawing your own brush screen
 ```
 
 For an upload field, pass `URL.createObjectURL(file)` to `src`. The photo never leaves the browser.
 
 `sure` is the share of the cut that lies on a visible edge in the photo. Below 0.9, or when `share` (object size) is under 0.03, show the brush controls.
 
-## Lower level
+Video and animated WebP loop without a jump, because every movement has the same length. Exports use the same element, so it stands still until they are finished.
 
-`cutout(canvas, { outline, keep, drop })`, `grow(mask, w, h, options)` and `class Metal` are exported for other uses, for example your own metal colours:
+## Your own metal
 
 ```js
 const { LOOKS } = LiquidMetalKit // or: import { LOOKS } from './liquid-metal.js'
-LOOKS.rose = { ink: '#2b0a1c', tint: 0.1, fringe: 0.01, stops: [[0, '#fff0f4'], [0.12, '#f0a5bd'], [0.12, '#3a0f28'], [0.27, '#8c3a5e'], [0.27, '#dd7f9f'], [0.4, '#ffd3df'], [0.4, '#ffffff'], [0.49, '#fff5f8'], [0.49, '#2b0a1c'], [0.62, '#a34d70'], [0.62, '#f6b3c8'], [0.82, '#fff0f4'], [0.82, '#c4688a'], [1, '#ffdce6']] }
+LOOKS.rose = { tint: [1, 0.8, 0.84], gels: [[0.5, 0.12, 0.3], [0.16, 0.06, 0.14], [1, 0.6, 0.5]], film: 0.1, split: 0.03 }
 el.setAttribute('look', 'rose')
 ```
 
-`ink` is the line colour, `tint` how much of the photo's colour the metal picks up, `fringe` the rainbow edge. `stops` is the reflected world from straight down (0) to straight up (1). Two stops at the same position make a hard edge, and the hard edges are what makes it look drawn.
+`tint` is the metal itself. `gels` are the three coloured sheets in the studio it reflects: the large one, the second one, and a small accent. `film` is the rainbow of a thin layer, 0 to about 0.3. `split` is the colour fringe on edges, 0 to about 0.06. All colours are linear light from 0 to 1, so dark numbers look brighter than you expect.
+
+`cutout(canvas, { outline, keep, drop })` and `class Chrome`, the renderer without the element, are exported too.
 
 ## Behaviour to rely on
 
-- Animation runs only while the element is on screen. With reduced motion on, it shows the finished picture and stands still.
+- It draws only while it is on screen, and lowers its own resolution when the computer cannot keep up. With reduced motion on, it shows the finished object and stands still. It can still be turned.
 - Without WebGL2 it shows the original photo and fires `error`.
-- Cutting out takes about a second for a new photo, and a new shape about a quarter of a second. Both block the page, so do not change `seed` or `cover` on every frame.
-- Browsers keep about 16 WebGL canvases per page. The oldest one goes blank after that.
+- The first picture takes one to three seconds: the browser has to prepare the drawing program, and the cutout takes about a second. The floating shapes may appear a moment after the object.
+- A new photo blocks the page for about a second. A new `seed` or `cover` takes a few hundredths of a second.
+- Every element is a live 3D scene. Use one or two per page, and pictures or video for the rest.

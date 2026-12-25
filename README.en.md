@@ -1,10 +1,10 @@
-<a href="https://woodywoody40.github.io/liquid-metal-anime/en.html"><img src="assets/cover-en.jpg" width="100%" alt="A photo of a rubber duck. Iridescent liquid metal has covered the left half and turned it into anime colours and ink lines"></a>
+<a href="https://woodywoody40.github.io/liquid-metal-anime/en.html"><img src="assets/hero.webp" width="100%" alt="A rubber duck dipped in iridescent liquid metal sways left and right, with white clay shapes and pixel cursors floating around it"></a>
 
 # liquid-metal-anime
 
-A Claude Code skill. Attach a photo of a thing, and liquid metal grows from its outline. Everything the metal passes over turns into anime cel colours and ink lines.
+A Claude Code skill. Attach a photo, and the object in it becomes 3D and gets dipped in flowing iridescent chrome.
 
-**[Open the demo and upload your own photo](https://woodywoody40.github.io/liquid-metal-anime/en.html)**　[中文](README.md)
+**[Open the demo and drop in your own photo](https://woodywoody40.github.io/liquid-metal-anime/en.html)**　[中文](README.md)
 
 ## Install
 
@@ -18,34 +18,35 @@ Paste these into Claude Code, one after the other:
 /plugin install liquid-metal-anime@liquid-metal-anime
 ```
 
-Then attach a photo and say what you want, for example "dip these shoes in silver liquid metal, with manga speed lines behind them".
+Then attach a photo and say what you want, for example "dip these shoes in liquid metal, on white, as a looping video".
 
-## What it does
+## How it works
 
-<img src="assets/steps.jpg" width="100%" alt="Four panels: photo, cutout, metal shape, colours and ink">
+<img src="assets/steps.jpg" width="100%" alt="Four pictures: the duck cut out, puffed into a white model, with metal poured over it, and lit">
 
-1. **Cut**: colours and edges separate the object from the background. A PNG with no background is used as it is.
-2. **Grow**: spikes swing out from the object's own outline, and hollows are rounded the way surface tension does it.
-3. **Ink**: colours drop to four steps, shadows turn violet, and the edges get a line.
-4. **Reflect**: the metal mirrors a drawn sky with hard steps between light and dark, which is why it looks like anime.
+1. **Cut**: colours and edges separate the object from the background. A PNG that is already cut out is used as it is.
+2. **Puff**: the further from the edge, the thicker it gets. One flat photo now has a front and a back.
+3. **Pour**: metal wraps the object from below, throws out branches, then winds from front to back. Hollows are rounded the way surface tension does it.
+4. **Light**: it reflects a white photo studio with a violet, a green and an orange sheet in it, under a thin film.
 
 There is no image model. Everything is computed in the browser on your computer, and this tool does not upload the photo (Claude does see a photo you attach to it). The same settings always give the same picture.
 
 ## Five metals
 
-<img src="assets/looks.jpg" width="100%" alt="The same mug in silver on white, iris on black, sky on an anime sky, copper on speed lines and gold on screentone">
+<img src="assets/looks.jpg" width="100%" alt="The same mug dipped in five metals: iris, silver, sky, copper and gold">
 
-`silver`, `iris`, `sky`, `copper` and `gold`. Backgrounds are black, white, sky, speed lines, screentone and transparent.
+`iris`, `silver`, `sky`, `copper` and `gold`. Backgrounds are white, black, sky and transparent. The object can also become a white clay model.
 
 ## Without Claude
 
 You need Node.js 20 or newer, and Chrome or Edge. The file extension picks the format:
 
 ```sh
-node skills/liquid-metal-anime/scripts/render.mjs mug.jpg --look sky --backdrop sky -o mug.png
-node skills/liquid-metal-anime/scripts/render.mjs mug.jpg --sheet 6 -o sheet.png     # six shapes to choose from
-node skills/liquid-metal-anime/scripts/render.mjs --text "METAL" --look copper -o word.webm
-node skills/liquid-metal-anime/scripts/render.mjs mug.jpg -o mug.html                # a draggable page, opens with a double click
+node skills/liquid-metal-anime/scripts/render.mjs mug.jpg -o mug.png
+node skills/liquid-metal-anime/scripts/render.mjs mug.jpg --sheet 6 -o sheet.png            # six shapes to choose from
+node skills/liquid-metal-anime/scripts/render.mjs mug.jpg --ratio 16:9 --flow -o mug.mp4    # a looping video
+node skills/liquid-metal-anime/scripts/render.mjs mug.jpg --backdrop none -o mug.webp       # a transparent moving sticker
+node skills/liquid-metal-anime/scripts/render.mjs --text "METAL" --look gold -o word.html   # a page you can turn, opens with a double click
 ```
 
 All options: `--help`.
@@ -54,16 +55,16 @@ In your own page it is one file, [`liquid-metal.global.js`](skills/liquid-metal-
 
 ```html
 <script src="liquid-metal.global.js" defer></script>
-<liquid-metal src="mug.jpg" look="sky" backdrop="sky" play="once" drag label="Mug"></liquid-metal>
+<liquid-metal src="mug.jpg" look="iris" play="once" drag label="Mug"></liquid-metal>
 ```
 
 [Attributes and methods](skills/liquid-metal-anime/references/component.md)
 
 ## When it goes wrong
 
-- If the object and the background have similar colours, the cutout can be wrong. Paint over it in the demo, or look at it with `--check` and circle the object with `--outline`.
+- If the object and the background have similar colours, the cutout can be wrong. In the demo, press "Bad cutout?" and paint over it. With the command, look at it with `--check` and circle the object with `--outline`.
+- The 3D shape is a guess from one photo. The front is right, the back is a mirror of the front, and the side is only a rounded edge.
 - Hair, glass, wire and leaves turn to mush.
-- It does not redraw people as anime characters. It only flattens the colours and adds lines.
 
 ## Development
 
@@ -73,4 +74,4 @@ npm test
 npm run build  # rebuilds the pages and liquid-metal.global.js
 ```
 
-The sample photos are computed by [`scripts/samples.html`](scripts/samples.html), so no one else's images are used. MIT licence.
+The sample photos are computed by [`scripts/samples.html`](scripts/samples.html), so no one else's images are used. The title fonts are Reggae One and Molle (SIL OFL). MIT licence.

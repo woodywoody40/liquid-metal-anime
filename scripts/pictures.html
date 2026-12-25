@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- 網頁和 README 用的圖，全部用元件自己畫。window.pictures 是「檔名 → 怎麼畫」，draw(檔名) 會回傳 Blob -->
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Reggae+One&family=Molle:ital@1&display=block">
+<body style="margin:0">
+<script type="module">
+import { LOOKS } from '../skills/liquid-metal-anime/assets/liquid-metal.js'
+const REGGAE = '400 300px "Reggae One"', MOLLE = 'italic 400 300px Molle', still = { turn: 'none' }
+const word = (text, font, seed) => [{ text, font, seed, growth: 0.45, fill: 0.6, backdrop: 'none', ...still, yaw: -8 }, (el) => el.png({ size: 1600, ratio: 1.1, transparent: true, type: 'image/webp' })]
+const loop = (o) => [o, (el) => el.video({ size: 720, ratio: 1, seconds: 4, bits: 2.6e6, type: 'video/mp4' })], poster = ([o]) => [{ ...o, ...still }, (el) => el.png({ size: 720, ratio: 1, type: 'image/jpeg' })]
+const mug = loop({ src: 'mug', look: 'sky', backdrop: 'sky', seed: 6 }), phones = loop({ src: 'headphones', look: 'iris', backdrop: 'black', seed: 2, cover: 0.32 }), gold = (text) => loop({ text, look: 'gold', backdrop: 'black', seed: 4, growth: 0.55, props: 4 })
+window.pictures = {
+  'title.webp': word('液態\n金屬', REGGAE, 2), 'title-en.webp': word('Liquid\nMetal', MOLLE, 2),
+  'hero.webp': [{ src: 'duck', seed: 2, fill: 0.5 }, (el) => el.webp({ size: 1000, ratio: 2, seconds: 3.5, fps: 14, quality: 0.8 })],
+  ...Object.fromEntries(Object.keys(LOOKS).map((k) => [`drop-${k}.webp`, [{ text: '●', font: '900 300px "Segoe UI Symbol","Noto Sans TC",sans-serif', look: k, growth: 0, puff: 0.4, fill: 0.92, backdrop: 'none', ...still }, (el) => el.png({ size: 168, ratio: 1, transparent: true, type: 'image/webp' })]])),
+  'icon.png': [{ text: '●', font: '900 300px "Segoe UI Symbol","Noto Sans TC",sans-serif', growth: 0, puff: 0.4, fill: 0.96, backdrop: 'none', ...still }, (el) => el.png({ size: 96, ratio: 1, transparent: true })],
+  'work-mug.mp4': mug, 'work-mug.jpg': poster(mug), 'work-phones.mp4': phones, 'work-phones.jpg': poster(phones), 'work-word.mp4': gold('金屬'), 'work-word.jpg': poster(gold('金屬')), 'work-word-en.mp4': gold('METAL'), 'work-word-en.jpg': poster(gold('METAL')),
+}
+window.draw = async (name) => {
+  const [o, save] = window.pictures[name], el = document.createElement('liquid-metal'); el.style.cssText = 'width:500px;height:500px'
+  for (const [k, v] of Object.entries(o)) el.setAttribute(k, k === 'src' ? `../assets/${v}.jpg` : v)
+  const ready = new Promise((ok, no) => { el.addEventListener('ready', ok); el.addEventListener('error', (e) => no(e.detail)) }); document.body.replaceChildren(el); await ready; return save(el)
+}
+window.done = 1
+</script>
